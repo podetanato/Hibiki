@@ -465,6 +465,80 @@ async function searchYouTubeMusicSongs(
   return parseYouTubeMusicSongs(ytmData);
 }
 
+async function searchViaInvidious(
+  query: string,
+  musicOnly: boolean,
+  signal: AbortSignal
+): Promise<SearchTrackResult[]> {
+  for (const host of getOrderedInvidiousHosts()) {
+    try {
+      const searchUrl = new URL(`${host}/api/v1/search`);
+      searchUrl.searchParams.set('q', query);
+      searchUrl.searchParams.set('type', 'video');
+      const res = await fetch(searchUrl.toString(), {
+        signal,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'HibikiMusicPlayer/1.0',
+        },
+      });
+      if (!res.ok) continue;
+      const items = (await res.json()) as unknown;
+      if (!Array.isArray(items)) continue;
+
+      const results: SearchTrackResult[] = [];
+      const seen = new Set<string>();
+      for (const raw of items) {
+        if (results.length >= 24) break;
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as Record<string, unknown>;
+        const videoId = typeof item.videoId === 'string' ? item.videoId.trim() : '';
+        const title = typeof item.title === 'string' ? item.title.trim() : '';
+        if (!videoId || !VIDEO_ID_REGEX.test(videoId) || seen.has(videoId) || !title) continue;
+        const len =
+          typeof item.lengthSeconds === 'number' && Number.isFinite(item.lengthSeconds)
+            ? Math.max(0, Math.round(item.lengthSeconds))
+            : 0;
+        const isLive = Boolean(item.liveNow) || len <= 0;
+        if (musicOnly) {
+          if (isLive || len < 30 || len > 900) continue;
+          if (/#shorts|切り抜き|ゲーム実況|ゆっくり解説|料理|vlog/i.test(title)) continue;
+        }
+        seen.add(videoId);
+        const artist =
+          typeof item.author === 'string' && item.author.trim() ? item.author.trim() : 'YouTube Music';
+        const thumbs = Array.isArray(item.videoThumbnails)
+          ? (item.videoThumbnails as Array<Record<string, unknown>>)
+          : [];
+        const rawThumb = thumbs.length > 0 ? String(thumbs[0]?.url || '') : '';
+        const thumbnail =
+          safeHttpsUrl(rawThumb) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+        results.push({
+          id: `inv-${videoId}`,
+          videoId,
+          title,
+          artist,
+          album: isLive ? 'ライブ配信' : 'YouTube Music',
+          durationSec: len,
+          isLive,
+          thumbnail,
+          genre: '検索結果',
+          accentColor: '#3A3A44',
+          source: 'youtube_music',
+        });
+      }
+      if (results.length > 0) {
+        preferredInvidiousHost = host;
+        return results;
+      }
+    } catch {
+      // Try next host
+    }
+  }
+  return [];
+}
+
 async function fetchTrackInfoFromInvidious(videoId: string): Promise<TrackStreamInfo> {
   const cached = getCache(trackInfoCache, videoId);
   if (cached) return cached;
@@ -627,8 +701,23 @@ export function createApiRouter(): express.Router {
   const router = express.Router();
   const isVercel = Boolean(process.env.VERCEL);
 
+  const safeSetNoDelay = (res: Response): void => {
+    try {
+      if (typeof res.socket?.setNoDelay === 'function') {
+        res.socket.setNoDelay(true);
+      }
+    } catch {
+      // Ignore on serverless runtimes with synthetic sockets
+    }
+  };
+
   router.get('/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', mode: 'direct-audio' });
+    res.json({
+      status: 'ok',
+      mode: 'direct-audio',
+      runtime: isVercel ? 'vercel' : 'node',
+      hosts: INVIDIOUS_HOSTS,
+    });
   });
 
   router.get('/track-info', async (req: Request, res: Response) => {
@@ -864,7 +953,7 @@ export function createApiRouter(): express.Router {
       res.setHeader('Cache-Control', 'public, max-age=1800, no-transform');
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Expose-Headers', 'X-Hibiki-Total-Length, X-Hibiki-Chunk-Range, X-Hibiki-Cache');
-      res.socket?.setNoDelay(true);
+      safeSetNoDelay(res);
       res.flushHeaders();
     };
 
@@ -1156,7 +1245,7 @@ export function createApiRouter(): express.Router {
           res.setHeader('X-Accel-Buffering', 'no');
           res.setHeader('Access-Control-Allow-Origin', '*');
           res.setHeader('X-Hibiki-Cache', 'hit');
-          res.socket?.setNoDelay(true);
+          safeSetNoDelay(res);
           res.flushHeaders();
           if (req.method === 'HEAD') {
             res.end();
@@ -1267,7 +1356,7 @@ export function createApiRouter(): express.Router {
           res.setHeader('X-Hibiki-Cache', 'miss');
           if (contentLength) res.setHeader('Content-Length', contentLength);
           if (contentRange) res.setHeader('Content-Range', contentRange);
-          res.socket?.setNoDelay(true);
+          safeSetNoDelay(res);
           // Flush headers right away so <audio> can decode and play the very first bytes immediately
           res.flushHeaders();
 
@@ -1486,8 +1575,33 @@ export function createApiRouter(): express.Router {
         res.json({ results: parsed, source: 'youtube' });
         return;
       }
+
+      // Fallback 3: Invidious search API (reliable from datacenter IPs such as Vercel)
+      const invidiousResults = await searchViaInvidious(query, musicOnly, controller.signal);
+      if (invidiousResults.length > 0) {
+        setCache(searchCache, cacheKey, invidiousResults, 5 * 60 * 1000);
+        res.json({ results: invidiousResults, source: 'invidious' });
+        return;
+      }
+
       res.json({ results: [], source: 'fallback', reason: 'no_parse' });
     } catch {
+      try {
+        const fallbackCtrl = new AbortController();
+        const fallbackTimer = setTimeout(() => fallbackCtrl.abort(), 5000);
+        try {
+          const invidiousResults = await searchViaInvidious(query, musicOnly, fallbackCtrl.signal);
+          if (invidiousResults.length > 0) {
+            setCache(searchCache, cacheKey, invidiousResults, 5 * 60 * 1000);
+            res.json({ results: invidiousResults, source: 'invidious' });
+            return;
+          }
+        } finally {
+          clearTimeout(fallbackTimer);
+        }
+      } catch {
+        // Ignore secondary fallback error
+      }
       res.json({ results: [], source: 'fallback', reason: 'unavailable' });
     } finally {
       clearTimeout(timeout);

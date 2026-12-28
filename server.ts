@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { createApiRouter } from './api/_router';
+import { createApiRouter } from './api/_router.js';
 
 dotenv.config();
 
