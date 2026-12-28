@@ -1,0 +1,316 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildEducationSandboxPolicy,
+  buildEducationUrlAtTime,
+  buildLibraryBackup,
+  createYoutubeEducationEmbedUrl,
+  createYoutubeNocookieEmbedUrl,
+  extractYouTubeVideoId,
+  filterTracks,
+  findActiveLyricIndex,
+  formatDuration,
+  formatTotalDurationJa,
+  getNextTrackIndex,
+  getPrevTrackIndex,
+  getTotalDurationSec,
+  moveArrayItem,
+  normalizeEducationParameterText,
+  parseGoogleVisualizationResponse,
+  parseLibraryBackup,
+  parseLrcLyrics,
+  pickAutoPlayNextTrack,
+  pickNextRelatedTrack,
+  shouldUseNativeStream,
+  validateGasProxyUrl,
+  validateSafeEmbedUrl,
+} from './musicUtils';
+import {
+  clampEqDb,
+  computeEqCurveDb,
+  DEFAULT_EQ_SETTINGS,
+  EQ_PRESETS,
+  hasActiveEqAdjustment,
+} from './equalizer';
+import type { Playlist, Track } from '../types/music';
+
+const sampleTracks: Track[] = [
+  {
+    id: 't1',
+    videoId: 'WpQCCB0Lpik',
+    title: 'Plastic Love',
+    artist: '竹内まりや',
+    album: 'Variety',
+    durationSec: 292,
+    thumbnail: '',
+    genre: 'シティ・ポップ',
+    accentColor: '#C46E63',
+    source: 'curated',
+  },
+  {
+    id: 't2',
+    videoId: 'LGs_vGt0MY8',
+    title: 'Merry Christmas, Mr. Lawrence',
+    artist: '坂本龍一',
+    album: 'Playing the Piano',
+    durationSec: 345,
+    thumbnail: '',
+    genre: 'ピアノ・クラシック',
+    accentColor: '#8B6F4E',
+    source: 'curated',
+  },
+  {
+    id: 't3',
+    videoId: 'jfKfPfyJRdk',
+    title: 'lofi hip hop radio',
+    artist: 'Lofi Girl',
+    album: 'ライブ配信',
+    durationSec: 0,
+    isLive: true,
+    thumbnail: '',
+    genre: 'ローファイ・ジャズ',
+    accentColor: '#4E5F6E',
+    source: 'curated',
+  },
+];
+
+test('extractYouTubeVideoId handles standard, music, short, embed, and raw IDs', () => {
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/watch?v=jfKfPfyJRdk'), 'jfKfPfyJRdk');
+  assert.equal(extractYouTubeVideoId('https://music.youtube.com/watch?v=WpQCCB0Lpik&list=RD123'), 'WpQCCB0Lpik');
+  assert.equal(extractYouTubeVideoId('https://youtu.be/LGs_vGt0MY8?t=30'), 'LGs_vGt0MY8');
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/shorts/SeZc-COmioY'), 'SeZc-COmioY');
+  assert.equal(extractYouTubeVideoId('music.youtube.com/watch?v=x8SXtrYOwMU'), 'x8SXtrYOwMU');
+  assert.equal(extractYouTubeVideoId('2pQKqQ9sG50'), '2pQKqQ9sG50');
+  assert.equal(extractYouTubeVideoId('not a url'), null);
+  assert.equal(extractYouTubeVideoId('https://example.com/watch?v=jfKfPfyJRdk'), null);
+});
+
+test('formatDuration formats minutes, hours, live, and edge values', () => {
+  assert.equal(formatDuration(0), '0:00');
+  assert.equal(formatDuration(185), '3:05');
+  assert.equal(formatDuration(3661), '1:01:01');
+  assert.equal(formatDuration(0, true), 'ライブ');
+  assert.equal(formatDuration(-10), '0:00');
+});
+
+test('parseLrcLyrics and findActiveLyricIndex work accurately', () => {
+  const lrc = `
+    [00:12.50] 最初のフレーズ
+    [00:05.00] イントロ明け
+    [00:20.00] サビに入る
+    [ti:Ignored Metadata]
+  `;
+  const parsed = parseLrcLyrics(lrc);
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].text, 'イントロ明け');
+  assert.equal(parsed[1].timeSec, 12.5);
+  assert.equal(findActiveLyricIndex(parsed, 1), -1);
+  assert.equal(findActiveLyricIndex(parsed, 5.1), 0);
+  assert.equal(findActiveLyricIndex(parsed, 15), 1);
+  assert.equal(findActiveLyricIndex(parsed, 25), 2);
+});
+
+test('getNextTrackIndex and getPrevTrackIndex handle repeat and shuffle', () => {
+  assert.equal(getNextTrackIndex(0, 3, false, 'off'), 1);
+  assert.equal(getNextTrackIndex(2, 3, false, 'off'), null);
+  assert.equal(getNextTrackIndex(2, 3, false, 'all'), 0);
+  assert.equal(getNextTrackIndex(1, 3, false, 'one'), 1);
+  // Deterministic shuffle returning same index wraps to next
+  assert.equal(getNextTrackIndex(1, 3, true, 'off', () => 0.4), 2);
+  // Previous restarts track if >3s elapsed
+  assert.equal(getPrevTrackIndex(1, 3, 12), 1);
+  assert.equal(getPrevTrackIndex(1, 3, 1), 0);
+  assert.equal(getPrevTrackIndex(0, 3, 0), 2);
+});
+
+test('moveArrayItem reorders immutably', () => {
+  const input = ['a', 'b', 'c', 'd'];
+  const moved = moveArrayItem(input, 0, 2);
+  assert.deepEqual(moved, ['b', 'c', 'a', 'd']);
+  assert.deepEqual(input, ['a', 'b', 'c', 'd']);
+});
+
+test('filterTracks filters by query and genre', () => {
+  assert.equal(filterTracks(sampleTracks, '竹内').length, 1);
+  assert.equal(filterTracks(sampleTracks, '', 'ピアノ・クラシック').length, 1);
+  assert.equal(filterTracks(sampleTracks, 'merry', 'すべて')[0].id, 't2');
+  assert.equal(filterTracks(sampleTracks, '存在しない曲').length, 0);
+});
+
+test('library backup round-trips safely and rejects invalid JSON', () => {
+  const playlists: Playlist[] = [
+    {
+      id: 'pl-1',
+      title: '深夜ドライブ',
+      description: '雨の高速道路に合う選曲',
+      accentColor: '#E83B3B',
+      trackIds: ['t1', 't2'],
+      createdAt: 1000,
+      updatedAt: 2000,
+    },
+  ];
+  const snapshot = buildLibraryBackup(playlists, ['t1'], [sampleTracks[0]], sampleTracks);
+  const parsed = parseLibraryBackup(JSON.stringify(snapshot));
+  assert.ok(parsed);
+  assert.equal(parsed.playlists.length, 1);
+  assert.equal(parsed.playlists[0].title, '深夜ドライブ');
+  assert.deepEqual(parsed.likedTrackIds, ['t1']);
+  assert.equal(parseLibraryBackup('{broken'), null);
+  assert.equal(parseLibraryBackup('{"version":2}'), null);
+});
+
+test('total duration helpers ignore live streams and format naturally', () => {
+  assert.equal(getTotalDurationSec(sampleTracks), 637);
+  assert.equal(formatTotalDurationJa(637), '11分');
+  assert.equal(formatTotalDurationJa(4320), '1時間12分');
+});
+
+test('Education parameter normalization and URL construction preserve signed values', () => {
+  const raw = '?autoplay=1&amp;mute=0&#38;origin=https%3A%2F%2Fcreate.kahoot.it&#x26;embed_config=%7B%22enc%22%3A%22abc%22%7D';
+  const normalized = normalizeEducationParameterText(raw);
+  assert.equal(
+    normalized,
+    'autoplay=1&mute=0&origin=https%3A%2F%2Fcreate.kahoot.it&embed_config=%7B%22enc%22%3A%22abc%22%7D'
+  );
+  const eduUrl = createYoutubeEducationEmbedUrl('WpQCCB0Lpik', raw);
+  assert.equal(
+    eduUrl,
+    'https://www.youtubeeducation.com/embed/WpQCCB0Lpik?autoplay=1&mute=0&origin=https%3A%2F%2Fcreate.kahoot.it&embed_config=%7B%22enc%22%3A%22abc%22%7D'
+  );
+  assert.throws(() => createYoutubeEducationEmbedUrl('invalid', raw));
+  assert.throws(() => createYoutubeEducationEmbedUrl('WpQCCB0Lpik', '   '));
+});
+
+test('parseGoogleVisualizationResponse extracts cell values cleanly', () => {
+  const sample = '/*O_o*/google.visualization.Query.setResponse({"status":"ok","table":{"rows":[{"c":[{"v":"?autoplay=1&mute=0"}]}]}});';
+  const parsed = parseGoogleVisualizationResponse(sample);
+  assert.equal(parsed.status, 'ok');
+  assert.equal(parsed.table?.rows?.[0]?.c?.[0]?.v, '?autoplay=1&mute=0');
+  assert.throws(() => parseGoogleVisualizationResponse('invalid payload'));
+});
+
+test('createYoutubeNocookieEmbedUrl and validators enforce expected hosts', () => {
+  const nocookieUrl = createYoutubeNocookieEmbedUrl('jfKfPfyJRdk', 'http://localhost:3000', 'http://localhost:3000/', true);
+  assert.ok(nocookieUrl.startsWith('https://www.youtube-nocookie.com/embed/jfKfPfyJRdk?'));
+  assert.ok(nocookieUrl.includes('enablejsapi=1'));
+  assert.ok(nocookieUrl.includes('autoplay=1'));
+
+  assert.ok(validateSafeEmbedUrl(nocookieUrl, 'www.youtube-nocookie.com'));
+  assert.equal(validateSafeEmbedUrl(nocookieUrl, 'www.youtubeeducation.com'), null);
+  assert.equal(validateSafeEmbedUrl('javascript:alert(1)', 'www.youtube-nocookie.com'), null);
+
+  assert.ok(validateGasProxyUrl('https://script.google.com/macros/s/abc123/exec'));
+  assert.equal(validateGasProxyUrl('https://evil.example.com/exec'), null);
+  assert.equal(validateGasProxyUrl('http://script.google.com/macros/s/abc/exec'), null);
+});
+
+test('buildEducationUrlAtTime updates start timestamp without modifying signed tokens', () => {
+  const base =
+    'https://www.youtubeeducation.com/embed/WpQCCB0Lpik?autoplay=1&mute=0&start=0&origin=https%3A%2F%2Fcreate.kahoot.it&embed_config=%7B%22enc%22%3A%22abc%22%7D';
+  const sought = buildEducationUrlAtTime(base, 74.8);
+  assert.ok(sought.includes('start=74&'));
+  assert.ok(sought.includes('origin=https%3A%2F%2Fcreate.kahoot.it'));
+  assert.ok(sought.includes('embed_config=%7B%22enc%22%3A%22abc%22%7D'));
+  assert.equal(buildEducationUrlAtTime(base, -5).includes('start=0&'), true);
+});
+
+test('createYoutubeNocookieEmbedUrl respects lowQualityMode vq=tiny flag', () => {
+  const lowQ = createYoutubeNocookieEmbedUrl('jfKfPfyJRdk', 'http://localhost:3000', 'http://localhost:3000/', true, true);
+  assert.ok(lowQ.includes('vq=tiny'));
+  const normalQ = createYoutubeNocookieEmbedUrl('jfKfPfyJRdk', 'http://localhost:3000', 'http://localhost:3000/', true, false);
+  assert.equal(normalQ.includes('vq=tiny'), false);
+});
+
+test('pickAutoPlayNextTrack chooses related non-live track outside current queue', () => {
+  const extraTrack: Track = {
+    id: 't4',
+    videoId: 'abc123def45',
+    title: 'Stay With Me',
+    artist: '松原みき',
+    album: 'Pocket Park',
+    durationSec: 312,
+    thumbnail: '',
+    genre: 'シティ・ポップ',
+    accentColor: '#3A3A44',
+    source: 'curated',
+  };
+  const next = pickAutoPlayNextTrack(sampleTracks[0], [sampleTracks[0], sampleTracks[1]], [...sampleTracks, extraTrack]);
+  assert.equal(next?.id, 't4');
+});
+
+test('equalizer clampEqDb and computeEqCurveDb compute realistic frequency curves', () => {
+  assert.equal(clampEqDb(18), 12);
+  assert.equal(clampEqDb(-20), -12);
+  assert.equal(clampEqDb(3.3), 3.5);
+
+  const flatCurve = computeEqCurveDb(DEFAULT_EQ_SETTINGS, [60, 910, 14000]);
+  assert.deepEqual(flatCurve, [0, 0, 0]);
+
+  const bassPreset = EQ_PRESETS.find((p) => p.id === 'bass')!;
+  const boosted = computeEqCurveDb(
+    { enabled: true, presetId: 'bass', preampDb: bassPreset.preampDb, bands: bassPreset.bands },
+    [60, 910, 14000]
+  );
+  assert.ok(boosted[0] > boosted[1]);
+
+  const disabled = computeEqCurveDb(
+    { enabled: false, presetId: 'bass', preampDb: 3, bands: [6, 4, 2, 1, 2] },
+    [60, 910, 14000]
+  );
+  assert.deepEqual(disabled, [0, 0, 0]);
+});
+
+test('shouldUseNativeStream routes audio, 144p, direct, and live streams properly', () => {
+  assert.equal(shouldUseNativeStream('education', 'audio', false, false), true);
+  assert.equal(shouldUseNativeStream('education', 'video', true, false), true);
+  assert.equal(shouldUseNativeStream('education', 'video', false, false), false);
+  assert.equal(shouldUseNativeStream('direct', 'video', false, false), true);
+  assert.equal(shouldUseNativeStream('direct', 'audio', false, true), false);
+});
+
+test('buildEducationSandboxPolicy blocks fullscreen and popups when preventFullscreen is true', () => {
+  const locked = buildEducationSandboxPolicy(true);
+  assert.ok(locked);
+  assert.ok(locked.includes('allow-scripts'));
+  assert.equal(locked.includes('allow-fullscreen'), false);
+  assert.equal(locked.includes('allow-popups'), false);
+  assert.equal(buildEducationSandboxPolicy(false), null);
+});
+
+test('pickNextRelatedTrack prefers live related tracks not in queue before curated fallback', () => {
+  const rel1: Track = {
+    id: 'rel-1',
+    videoId: 'relatedVid01',
+    title: 'Lemon',
+    artist: '米津玄師',
+    album: '関連楽曲',
+    durationSec: 255,
+    thumbnail: '',
+    genre: '関連楽曲',
+    accentColor: '#3A3A44',
+    source: 'youtube_music',
+  };
+  const picked = pickNextRelatedTrack(sampleTracks[0], [sampleTracks[0]], [rel1], sampleTracks);
+  assert.equal(picked?.videoId, 'relatedVid01');
+
+  const alreadyQueued = pickNextRelatedTrack(sampleTracks[0], [sampleTracks[0], rel1], [rel1], sampleTracks);
+  assert.equal(alreadyQueued?.id, 't2');
+});
+
+test('hasActiveEqAdjustment detects non-flat EQ settings accurately', () => {
+  assert.equal(hasActiveEqAdjustment(DEFAULT_EQ_SETTINGS), false);
+  assert.equal(
+    hasActiveEqAdjustment({ enabled: false, presetId: 'bass', preampDb: -1, bands: [6, 4, 0, 1, 2] }),
+    false
+  );
+  assert.equal(
+    hasActiveEqAdjustment({ enabled: true, presetId: 'bass', preampDb: -1, bands: [6, 4, 0, 1, 2] }),
+    true
+  );
+  assert.equal(
+    hasActiveEqAdjustment({ enabled: true, presetId: 'custom', preampDb: 1.5, bands: [0, 0, 0, 0, 0] }),
+    true
+  );
+});
+
+

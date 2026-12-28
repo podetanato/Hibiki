@@ -1,0 +1,89 @@
+import type { EqSettings } from '../types/music';
+
+export interface EqBandMeta {
+  index: number;
+  freq: number;
+  label: string;
+  type: BiquadFilterType;
+  q: number;
+}
+
+export const EQ_BANDS: EqBandMeta[] = [
+  { index: 0, freq: 60, label: '60Hz', type: 'lowshelf', q: 0.7 },
+  { index: 1, freq: 230, label: '230Hz', type: 'peaking', q: 1.0 },
+  { index: 2, freq: 910, label: '910Hz', type: 'peaking', q: 1.0 },
+  { index: 3, freq: 3600, label: '3.6kHz', type: 'peaking', q: 1.0 },
+  { index: 4, freq: 14000, label: '14kHz', type: 'highshelf', q: 0.7 },
+];
+
+export interface EqPreset {
+  id: string;
+  name: string;
+  preampDb: number;
+  bands: [number, number, number, number, number];
+}
+
+export const EQ_PRESETS: EqPreset[] = [
+  { id: 'flat', name: 'フラット', preampDb: 0, bands: [0, 0, 0, 0, 0] },
+  { id: 'bass', name: 'ベース強化', preampDb: -1, bands: [6, 4, 0, 1, 2] },
+  { id: 'vocal', name: 'ボーカル強調', preampDb: 0, bands: [-2, 1, 4, 3, 1] },
+  { id: 'citypop', name: 'シティ・ポップ', preampDb: -1, bands: [3, 2, 1, 3, 4] },
+  { id: 'jazz', name: 'ジャズ・ラウンジ', preampDb: 0, bands: [3, 2, -1, 2, 3] },
+  { id: 'night', name: '深夜リラックス', preampDb: -2, bands: [2, 1, 0, -2, -3] },
+  { id: 'custom', name: 'カスタム', preampDb: 0, bands: [0, 0, 0, 0, 0] },
+];
+
+export const DEFAULT_EQ_SETTINGS: EqSettings = {
+  enabled: true,
+  presetId: 'flat',
+  preampDb: 0,
+  bands: [0, 0, 0, 0, 0],
+};
+
+export function clampEqDb(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(-12, Math.min(12, Math.round(value * 2) / 2));
+}
+
+/**
+ * Returns true only when EQ is enabled and has non-flat gain or preamp adjustment.
+ */
+export function hasActiveEqAdjustment(settings: EqSettings): boolean {
+  if (!settings.enabled) return false;
+  if (clampEqDb(settings.preampDb) !== 0) return true;
+  return settings.bands.some((b) => clampEqDb(b) !== 0);
+}
+
+/**
+ * Computes summed frequency response (in dB) for a 5-band graphic EQ at given Hz points.
+ */
+export function computeEqCurveDb(settings: EqSettings, frequencies: number[]): number[] {
+  if (!settings.enabled) {
+    return frequencies.map(() => 0);
+  }
+  return frequencies.map((f) => {
+    const safeF = Math.max(20, f);
+    let total = settings.preampDb;
+
+    for (let i = 0; i < EQ_BANDS.length; i += 1) {
+      const band = EQ_BANDS[i];
+      const gain = clampEqDb(settings.bands[i] ?? 0);
+      if (gain === 0) continue;
+      const ratio = safeF / band.freq;
+      const octaves = Math.log2(ratio);
+
+      if (band.type === 'lowshelf') {
+        const w = 1 / (1 + Math.exp(octaves * 2.4));
+        total += gain * w;
+      } else if (band.type === 'highshelf') {
+        const w = 1 / (1 + Math.exp(-octaves * 2.4));
+        total += gain * w;
+      } else {
+        const w = Math.exp(-(octaves * octaves) / 0.85);
+        total += gain * w;
+      }
+    }
+
+    return Math.max(-18, Math.min(18, Number(total.toFixed(2))));
+  });
+}

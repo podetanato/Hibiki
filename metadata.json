@@ -1,0 +1,6 @@
+{
+  "name": "Hibiki",
+  "description": "洗練されたデザインと同期歌詞・プレイリスト管理・5バンドEQを備えた高品質なYouTube Music代替オーディオプレイヤー。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
