@@ -40,6 +40,7 @@ import {
   pickAutoPlayNextTrack,
   pickNextRelatedTrack,
 } from './utils/musicUtils';
+import { cancelBackgroundPrefetches, prefetchStream } from './utils/streamPrefetch';
 
 export default function App() {
   // Navigation & Views
@@ -144,29 +145,6 @@ export default function App() {
   const liveRelatedForRef = useRef<string | null>(null);
   const autoPlayPendingRef = useRef(false);
 
-  useEffect(() => {
-    if (!currentTrack) {
-      setLiveRelatedTracks([]);
-      liveRelatedForRef.current = null;
-      return;
-    }
-    let cancelled = false;
-    const vid = currentTrack.videoId;
-    fetch(
-      `/api/related?videoId=${encodeURIComponent(vid)}&title=${encodeURIComponent(currentTrack.title)}&artist=${encodeURIComponent(currentTrack.artist)}`
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { results?: Track[] } | null) => {
-        if (cancelled || !data || !Array.isArray(data.results)) return;
-        liveRelatedForRef.current = vid;
-        setLiveRelatedTracks(data.results);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [currentTrack]);
-
   // Handlers for Next / Ended referenced by YouTube player hook
   const playTrackRef = useRef<(track: Track, contextTracks?: Track[]) => void>(() => {});
   const endedRef = useRef<() => void>(() => {});
@@ -188,6 +166,56 @@ export default function App() {
     },
     onErrorMessage: (msg) => setPlayerError(msg),
   });
+
+  // Defer /api/related until the current track has actually started playing so it never competes with audio startup
+  useEffect(() => {
+    if (!currentTrack) {
+      setLiveRelatedTracks([]);
+      liveRelatedForRef.current = null;
+      return;
+    }
+    if (!isPlaying || ytPlayer.buffering) return;
+    if (liveRelatedForRef.current === currentTrack.videoId) return;
+    let cancelled = false;
+    const vid = currentTrack.videoId;
+    const timer = window.setTimeout(() => {
+      fetch(
+        `/api/related?videoId=${encodeURIComponent(vid)}&title=${encodeURIComponent(currentTrack.title)}&artist=${encodeURIComponent(currentTrack.artist)}`
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { results?: Track[] } | null) => {
+          if (cancelled || !data || !Array.isArray(data.results)) return;
+          liveRelatedForRef.current = vid;
+          setLiveRelatedTracks(data.results);
+        })
+        .catch(() => {});
+    }, 900);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [currentTrack, isPlaying, ytPlayer.buffering]);
+
+  // Automatically warm the next queued (or related autoplay) track ONLY after current track is playing smoothly
+  useEffect(() => {
+    if (!currentTrack || !isPlaying || ytPlayer.buffering || lowQualityMode) return;
+    const currentIndex = queue.findIndex((t) => t.id === currentTrack.id);
+    const nextIdx =
+      queue.length > 0 && !shuffle
+        ? getNextTrackIndex(currentIndex, queue.length, false, repeatMode === 'one' ? 'all' : repeatMode)
+        : null;
+    const candidate =
+      nextIdx !== null
+        ? queue[nextIdx]
+        : autoPlayNext && liveRelatedForRef.current === currentTrack.videoId && liveRelatedTracks.length > 0
+          ? pickNextRelatedTrack(currentTrack, queue, liveRelatedTracks, CURATED_TRACKS)
+          : null;
+    if (!candidate || candidate.isLive || candidate.videoId === currentTrack.videoId) return;
+    const timer = window.setTimeout(() => {
+      prefetchStream(candidate.videoId, lowQualityMode);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [currentTrack, isPlaying, ytPlayer.buffering, queue, shuffle, repeatMode, autoPlayNext, liveRelatedTracks, lowQualityMode]);
 
   // Sleep Timer
   useEffect(() => {
@@ -228,8 +256,9 @@ export default function App() {
         setQueue((prev) => (prev.some((q) => q.id === track.id) ? prev : [track, ...prev]));
       }
 
+      cancelBackgroundPrefetches(track.videoId);
       setHistoryTracks((prev) => [track, ...prev.filter((h) => h.id !== track.id)].slice(0, 50));
-      ytPlayer.loadAndPlay(track.videoId, true);
+      ytPlayer.loadAndPlay(track.videoId, true, 0, track.durationSec || 0);
     },
     [currentTrack, isPlaying, ytPlayer, rememberTrack, setHistoryTracks]
   );
@@ -260,8 +289,9 @@ export default function App() {
       setDurationSec(nextAuto.durationSec || 0);
       setPlayerError(null);
       setIsPlaying(true);
+      cancelBackgroundPrefetches(nextAuto.videoId);
       setHistoryTracks((prev) => [nextAuto, ...prev.filter((h) => h.id !== nextAuto.id)].slice(0, 50));
-      ytPlayer.loadAndPlay(nextAuto.videoId, true);
+      ytPlayer.loadAndPlay(nextAuto.videoId, true, 0, nextAuto.durationSec || 0);
       showToast(`自動再生: ${nextAuto.title}`);
     },
     [rememberTrack, setHistoryTracks, ytPlayer, showToast]
@@ -347,8 +377,9 @@ export default function App() {
       setDurationSec(nextTrack.durationSec || 0);
       setPlayerError(null);
       setIsPlaying(true);
+      cancelBackgroundPrefetches(nextTrack.videoId);
       setHistoryTracks((prev) => [nextTrack, ...prev.filter((h) => h.id !== nextTrack.id)].slice(0, 50));
-      ytPlayer.loadAndPlay(nextTrack.videoId, true);
+      ytPlayer.loadAndPlay(nextTrack.videoId, true, 0, nextTrack.durationSec || 0);
     },
     [
       queue,
@@ -384,7 +415,8 @@ export default function App() {
     setDurationSec(prevTrack.durationSec || 0);
     setPlayerError(null);
     setIsPlaying(true);
-    ytPlayer.loadAndPlay(prevTrack.videoId, true);
+    cancelBackgroundPrefetches(prevTrack.videoId);
+    ytPlayer.loadAndPlay(prevTrack.videoId, true, 0, prevTrack.durationSec || 0);
   }, [queue, currentTrack, currentTimeSec, ytPlayer]);
 
   const handleSeek = useCallback(
@@ -1059,6 +1091,7 @@ export default function App() {
         currentTrack={currentTrack}
         isPlaying={isPlaying}
         buffering={ytPlayer.buffering}
+        bufferedRanges={ytPlayer.bufferedRanges}
         currentTimeSec={currentTimeSec}
         durationSec={durationSec}
         volume={volume}
@@ -1105,6 +1138,8 @@ export default function App() {
         queue={queue}
         relatedTracks={relatedTracks}
         isPlaying={isPlaying}
+        buffering={ytPlayer.buffering}
+        bufferedRanges={ytPlayer.bufferedRanges}
         isLiked={currentTrack ? likedIds.includes(currentTrack.id) : false}
         currentTimeSec={currentTimeSec}
         durationSec={durationSec}

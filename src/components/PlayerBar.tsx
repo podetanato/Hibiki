@@ -17,6 +17,7 @@ import {
   Music2,
 } from 'lucide-react';
 import type { NowPlayingTab, RepeatMode, Track } from '../types/music';
+import type { BufferedRange } from '../hooks/useYouTubePlayer';
 import { formatDuration } from '../utils/musicUtils';
 import { ArtworkImage } from './ArtworkImage';
 
@@ -24,6 +25,7 @@ interface PlayerBarProps {
   currentTrack: Track | null;
   isPlaying: boolean;
   buffering: boolean;
+  bufferedRanges?: BufferedRange[];
   currentTimeSec: number;
   durationSec: number;
   volume: number;
@@ -52,6 +54,7 @@ export function PlayerBar({
   currentTrack,
   isPlaying,
   buffering,
+  bufferedRanges = [],
   currentTimeSec,
   durationSec,
   volume,
@@ -88,10 +91,24 @@ export function PlayerBar({
       aria-label="再生プレイヤー"
       className="fixed inset-x-0 bottom-[52px] z-30 border-t border-white/[0.08] bg-[#101014]/95 backdrop-blur-xl lg:bottom-0"
     >
-      {/* Top-edge Seek Bar */}
+      {/* Top-edge Seek Bar with YouTube-style buffered progress */}
       <div className="group relative h-[3px] w-full bg-white/[0.1]">
+        {!currentTrack?.isLive &&
+          effectiveDuration > 0 &&
+          bufferedRanges.map((range, i) => {
+            const leftPct = Math.min(100, Math.max(0, (range.start / effectiveDuration) * 100));
+            const rightPct = Math.min(100, Math.max(leftPct, (range.end / effectiveDuration) * 100));
+            return (
+              <div
+                key={`${i}-${Math.round(range.start)}`}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 bg-white/[0.28] transition-[width] duration-200"
+                style={{ left: `${leftPct}%`, width: `${rightPct - leftPct}%` }}
+              />
+            );
+          })}
         <div
-          className="h-full bg-[#E83B3B] transition-[width] duration-150"
+          className="relative z-10 h-full bg-[#E83B3B] transition-[width] duration-150"
           style={{ width: `${currentTrack?.isLive ? 100 : progressPct}%` }}
         />
         {currentTrack && !currentTrack.isLive && effectiveDuration > 0 && (
@@ -103,7 +120,7 @@ export function PlayerBar({
             value={Math.min(currentTimeSec, effectiveDuration)}
             onChange={(e) => onSeek(Number(e.target.value))}
             aria-label="再生位置シークバー"
-            className="absolute -top-2 inset-x-0 h-4 w-full cursor-pointer opacity-0"
+            className="absolute -top-2 inset-x-0 z-20 h-4 w-full cursor-pointer opacity-0"
           />
         )}
       </div>

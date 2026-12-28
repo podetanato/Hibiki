@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { Heart, ListPlus, Play, Pause, Plus, Trash2 } from 'lucide-react';
 import type { Track } from '../types/music';
 import { formatDuration } from '../utils/musicUtils';
+import { isLowQualityDataSaverActive, prefetchStream } from '../utils/streamPrefetch';
 import { ArtworkImage } from './ArtworkImage';
 
 interface TrackRowProps {
@@ -30,8 +32,41 @@ export function TrackRow({
   onAddToPlaylist,
   onRemoveFromPlaylist,
 }: TrackRowProps) {
+  const hoverTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleMouseEnter = () => {
+    if (track.isLive || isCurrent || isLowQualityDataSaverActive()) return;
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = window.setTimeout(() => {
+      prefetchStream(track.videoId);
+    }, 150);
+  };
+
+  const handleMouseLeave = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+
+  const handlePointerDown = () => {
+    if (track.isLive || isCurrent) return;
+    prefetchStream(track.videoId);
+  };
+
   return (
     <div
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onPointerDown={handlePointerDown}
       className={`group grid items-center gap-3 rounded-lg px-3 py-2 transition-colors duration-150 ${
         showAlbum
           ? 'grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(0,2fr)_minmax(0,1.1fr)_auto_auto]'

@@ -8,6 +8,17 @@ import {
   setLiveEqPlayingIntent,
   updateLiveEqSettings,
 } from '../utils/webAudioEq';
+import { prefetchStream } from '../utils/streamPrefetch';
+import {
+  createMseAudioController,
+  isMseAudioSupported,
+  type MseController,
+} from '../utils/mseAudioPlayer';
+
+export interface BufferedRange {
+  start: number;
+  end: number;
+}
 
 export interface UseYouTubePlayerOptions {
   videoId: string | null;
@@ -22,6 +33,19 @@ export interface UseYouTubePlayerOptions {
   onPlayingChange: (playing: boolean) => void;
   onTimeUpdate: (currentSec: number, durationSec: number) => void;
   onErrorMessage: (message: string | null) => void;
+}
+
+function readBufferedRanges(audio: HTMLAudioElement): BufferedRange[] {
+  const result: BufferedRange[] = [];
+  const len = audio.buffered?.length || 0;
+  for (let i = 0; i < len; i += 1) {
+    const start = audio.buffered.start(i);
+    const end = audio.buffered.end(i);
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      result.push({ start, end });
+    }
+  }
+  return result;
 }
 
 export function useYouTubePlayer({
@@ -42,6 +66,7 @@ export function useYouTubePlayer({
 
   const [buffering, setBuffering] = useState(false);
   const [isDirectAudioActive, setIsDirectAudioActive] = useState(false);
+  const [bufferedRanges, setBufferedRanges] = useState<BufferedRange[]>([]);
 
   const requestSeqRef = useRef(0);
   const loadedVideoRef = useRef<string | null>(null);
@@ -50,6 +75,9 @@ export function useYouTubePlayer({
   const lastPositionRef = useRef(0);
   const pendingSeekSecRef = useRef<number | null>(null);
   const retryCountRef = useRef(0);
+  const lastBufferedSigRef = useRef('');
+  const mseControllerRef = useRef<MseController | null>(null);
+  const usingMseRef = useRef(false);
 
   const onEndedRef = useRef(onEnded);
   const onPlayingChangeRef = useRef(onPlayingChange);
@@ -81,10 +109,33 @@ export function useYouTubePlayer({
     audio.id = 'hibiki-audio-player';
     audio.setAttribute('playsinline', 'true');
     audio.setAttribute('webkit-playsinline', 'true');
-    audio.preload = 'auto';
+    audio.preload = 'metadata';
     audio.style.display = 'none';
     audio.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current / 100));
     audio.playbackRate = rateRef.current;
+
+    const syncBuffered = () => {
+      const next = readBufferedRanges(audio);
+      const sig = next.map((r) => `${Math.floor(r.start * 2)}:${Math.floor(r.end * 2)}`).join('|');
+      if (sig !== lastBufferedSigRef.current) {
+        lastBufferedSigRef.current = sig;
+        setBufferedRanges(next);
+      }
+    };
+
+    const tryStartPlaybackIfWanted = () => {
+      if (!shouldAutoPlayRef.current || !audio.paused || !audio.getAttribute('src')) return;
+      audio.play().catch((err: unknown) => {
+        if (err && typeof err === 'object') {
+          const name = (err as { name?: string }).name;
+          if (name === 'AbortError') return;
+          if (name === 'NotAllowedError') {
+            setBuffering(false);
+            onPlayingChangeRef.current(false);
+          }
+        }
+      });
+    };
 
     const handleLoadedMetadata = () => {
       const dur =
@@ -102,7 +153,20 @@ export function useYouTubePlayer({
           // Ignore seek range errors before buffer ready
         }
       }
+      syncBuffered();
       onTimeUpdateRef.current(audio.currentTime || 0, dur || 0);
+    };
+
+    const handleCanPlay = () => {
+      syncBuffered();
+      tryStartPlaybackIfWanted();
+      if (!audio.paused) {
+        setBuffering(false);
+      }
+    };
+
+    const handleProgress = () => {
+      syncBuffered();
     };
 
     const handleTimeUpdate = () => {
@@ -112,6 +176,7 @@ export function useYouTubePlayer({
           ? audio.duration
           : trackDurationRef.current;
       lastPositionRef.current = cur;
+      syncBuffered();
       onTimeUpdateRef.current(cur, dur || 0);
     };
 
@@ -124,6 +189,7 @@ export function useYouTubePlayer({
       retryCountRef.current = 0;
       setBuffering(false);
       setIsDirectAudioActive(true);
+      syncBuffered();
       onPlayingChangeRef.current(true);
       onErrorMessageRef.current(null);
       setLiveEqPlayingIntent(true);
@@ -146,6 +212,8 @@ export function useYouTubePlayer({
     const handleError = () => {
       const vid = loadedVideoRef.current;
       if (!vid || !audio.getAttribute('src')) return;
+      // When MSE controller owns the stream, it handles fallback to /api/stream directly
+      if (usingMseRef.current) return;
 
       // Single silent retry in case upstream refreshed URL
       if (retryCountRef.current < 1) {
@@ -154,9 +222,11 @@ export function useYouTubePlayer({
         const resumeAt = Math.floor(lastPositionRef.current);
         pendingSeekSecRef.current = resumeAt > 0 ? resumeAt : null;
         audio.src = `/api/stream?videoId=${encodeURIComponent(vid)}&kind=${desiredKind}&retry=1`;
-        audio.load();
         if (shouldAutoPlayRef.current) {
-          audio.play().catch(() => {
+          audio.play().catch((err: unknown) => {
+            if (err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError') {
+              return;
+            }
             setBuffering(false);
             onPlayingChangeRef.current(false);
           });
@@ -173,6 +243,9 @@ export function useYouTubePlayer({
     };
 
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+    audio.addEventListener('loadeddata', handleCanPlay);
+    audio.addEventListener('canplay', handleCanPlay);
+    audio.addEventListener('progress', handleProgress);
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('waiting', handleWaiting);
     audio.addEventListener('playing', handlePlaying);
@@ -185,12 +258,20 @@ export function useYouTubePlayer({
 
     return () => {
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.removeEventListener('loadeddata', handleCanPlay);
+      audio.removeEventListener('canplay', handleCanPlay);
+      audio.removeEventListener('progress', handleProgress);
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('waiting', handleWaiting);
       audio.removeEventListener('playing', handlePlaying);
       audio.removeEventListener('pause', handlePause);
       audio.removeEventListener('ended', handleEnded);
       audio.removeEventListener('error', handleError);
+      if (mseControllerRef.current) {
+        mseControllerRef.current.destroy();
+        mseControllerRef.current = null;
+      }
+      usingMseRef.current = false;
       audio.pause();
       audio.removeAttribute('src');
       audio.remove();
@@ -221,8 +302,13 @@ export function useYouTubePlayer({
     }
   }, [playbackRate]);
 
+  // Warm the server-side first audio chunk & resolved upstream URL so playback starts almost instantly
+  const prefetchTrack = useCallback((targetVideoId: string) => {
+    prefetchStream(targetVideoId, lowQualityRef.current);
+  }, []);
+
   const loadAndPlay = useCallback(
-    (nextVideoId: string, autoPlay = true, startSec = 0) => {
+    (nextVideoId: string, autoPlay = true, startSec = 0, knownDurationSec?: number) => {
       const audio = audioElRef.current;
       if (!audio) return;
 
@@ -234,17 +320,30 @@ export function useYouTubePlayer({
       shouldAutoPlayRef.current = autoPlay;
       retryCountRef.current = 0;
 
+      if (typeof knownDurationSec === 'number' && knownDurationSec >= 0) {
+        trackDurationRef.current = knownDurationSec;
+      } else if (isNewTrack) {
+        trackDurationRef.current = 0;
+      }
+
       if (isNewTrack) {
         lastPositionRef.current = startSec;
+        lastBufferedSigRef.current = '';
+        setBufferedRanges([]);
       }
 
       if (isLiveRef.current) {
+        if (mseControllerRef.current) {
+          mseControllerRef.current.destroy();
+          mseControllerRef.current = null;
+        }
+        usingMseRef.current = false;
         setBuffering(false);
         setIsDirectAudioActive(false);
         onPlayingChangeRef.current(false);
         audio.pause();
         audio.removeAttribute('src');
-        audio.load();
+        setBufferedRanges([]);
         onErrorMessageRef.current(
           'ライブ配信はDirect音声専用モードでは非対応です。通常楽曲を選択してください。'
         );
@@ -257,8 +356,9 @@ export function useYouTubePlayer({
       const desiredKind = lowQualityRef.current ? 'audiolow' : 'audio';
       const targetStreamUrl = `/api/stream?videoId=${encodeURIComponent(nextVideoId)}&kind=${desiredKind}`;
       const sameSourceLoaded =
+        !isNewTrack &&
         activeAudioKindRef.current === desiredKind &&
-        audio.getAttribute('src') === targetStreamUrl;
+        Boolean(audio.getAttribute('src'));
 
       activeAudioKindRef.current = desiredKind;
 
@@ -266,18 +366,92 @@ export function useYouTubePlayer({
         ensureLiveEqGraph(audio, eqSettingsRef.current);
       }
 
+      const startNativeFallback = (seekTarget: number) => {
+        if (mySeq !== requestSeqRef.current) return;
+        if (mseControllerRef.current) {
+          mseControllerRef.current.destroy();
+          mseControllerRef.current = null;
+        }
+        usingMseRef.current = false;
+        audio.disableRemotePlayback = false;
+        pendingSeekSecRef.current = seekTarget > 0 ? seekTarget : null;
+        audio.src = targetStreamUrl;
+        audio.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current / 100));
+        audio.playbackRate = rateRef.current;
+        if (shouldAutoPlayRef.current) {
+          audio.play().catch((err: unknown) => {
+            if (err && typeof err === 'object') {
+              const name = (err as { name?: string }).name;
+              if (name === 'AbortError') return;
+              if (name === 'NotAllowedError') {
+                setBuffering(false);
+                onPlayingChangeRef.current(false);
+                return;
+              }
+            }
+            setBuffering(false);
+          });
+        }
+      };
+
       if (!sameSourceLoaded) {
+        if (mseControllerRef.current) {
+          mseControllerRef.current.destroy();
+          mseControllerRef.current = null;
+        }
+        usingMseRef.current = false;
         setBuffering(true);
         pendingSeekSecRef.current = startSec > 0 ? startSec : null;
         lastPositionRef.current = startSec;
-        audio.src = targetStreamUrl;
-        audio.load();
+
+        if (isMseAudioSupported()) {
+          usingMseRef.current = true;
+          mseControllerRef.current = createMseAudioController({
+            audio,
+            videoId: nextVideoId,
+            kind: desiredKind,
+            initialStartSec: startSec,
+            onDurationKnown: (dur) => {
+              if (mySeq !== requestSeqRef.current) return;
+              if (dur > 0 && Number.isFinite(dur)) {
+                trackDurationRef.current = dur;
+                onTimeUpdateRef.current(lastPositionRef.current, dur);
+              }
+            },
+            onReadyToPlay: () => {
+              if (mySeq !== requestSeqRef.current) return;
+              if (shouldAutoPlayRef.current && audio.paused) {
+                audio.play().catch((err: unknown) => {
+                  if (err && typeof err === 'object') {
+                    const name = (err as { name?: string }).name;
+                    if (name === 'AbortError') return;
+                    if (name === 'NotAllowedError') {
+                      setBuffering(false);
+                      onPlayingChangeRef.current(false);
+                    }
+                  }
+                });
+              }
+            },
+            onFallback: () => {
+              startNativeFallback(lastPositionRef.current);
+            },
+            onError: () => {
+              if (mySeq !== requestSeqRef.current) return;
+              startNativeFallback(lastPositionRef.current);
+            },
+          });
+        } else {
+          // Assigning src automatically initiates streaming without a redundant load() abort cycle
+          audio.src = targetStreamUrl;
+        }
       } else if (
         startSec > 0 &&
         Math.abs(audio.currentTime - startSec) > 1.5 &&
         audio.readyState >= 1
       ) {
         audio.currentTime = startSec;
+        mseControllerRef.current?.notifySeek(startSec);
       }
 
       audio.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current / 100));
@@ -288,10 +462,22 @@ export function useYouTubePlayer({
           setLiveEqPlayingIntent(true);
           void resumeLiveEqContext();
         }
+        // Issue play() inside the user gesture even for MSE so Safari/mobile browsers unlock the audio element;
+        // onReadyToPlay/canplay will retry safely once the first fragment is appended.
         audio.play().catch((err: unknown) => {
-          setBuffering(false);
-          if (err && typeof err === 'object' && (err as { name?: string }).name === 'NotAllowedError') {
-            onPlayingChangeRef.current(false);
+          if (err && typeof err === 'object') {
+            const name = (err as { name?: string }).name;
+            if (name === 'AbortError' || (usingMseRef.current && name === 'NotSupportedError')) {
+              return;
+            }
+            if (name === 'NotAllowedError') {
+              setBuffering(false);
+              onPlayingChangeRef.current(false);
+              return;
+            }
+          }
+          if (!usingMseRef.current) {
+            setBuffering(false);
           }
         });
       } else {
@@ -300,7 +486,7 @@ export function useYouTubePlayer({
         audio.pause();
       }
 
-      // Hydrate accurate duration from /api/track-info if trackDuration is missing
+      // Only hydrate duration from /api/track-info if track truly has no known duration
       if (trackDurationRef.current <= 0) {
         fetch(`/api/track-info?videoId=${encodeURIComponent(nextVideoId)}`)
           .then((r) => (r.ok ? r.json() : null))
@@ -319,7 +505,7 @@ export function useYouTubePlayer({
     []
   );
 
-  // Switch audio quality cleanly when 144p / low-bitrate mode toggles on an already-loaded track
+  // Switch audio quality cleanly when low-bitrate mode toggles on an already-loaded track
   const prevLowQualityRef = useRef(lowQualityMode);
   useEffect(() => {
     const changed = prevLowQualityRef.current !== lowQualityMode;
@@ -338,8 +524,12 @@ export function useYouTubePlayer({
       void resumeLiveEqContext();
     }
     audio.play().catch((err: unknown) => {
-      if (err && typeof err === 'object' && (err as { name?: string }).name === 'NotAllowedError') {
-        onPlayingChangeRef.current(false);
+      if (err && typeof err === 'object') {
+        const name = (err as { name?: string }).name;
+        if (name === 'AbortError') return;
+        if (name === 'NotAllowedError') {
+          onPlayingChangeRef.current(false);
+        }
       }
     });
     onPlayingChangeRef.current(true);
@@ -367,18 +557,25 @@ export function useYouTubePlayer({
       Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : dur;
     if (audio.readyState >= 1) {
       audio.currentTime = target;
+      mseControllerRef.current?.notifySeek(target);
     } else {
       pendingSeekSecRef.current = target;
     }
     onTimeUpdateRef.current(target, audioDur || 0);
   }, []);
 
+  const bufferedEndSec =
+    bufferedRanges.length > 0 ? bufferedRanges[bufferedRanges.length - 1].end : 0;
+
   return {
     ready: true,
     buffering,
+    bufferedRanges,
+    bufferedEndSec,
     activeEmbedUrl: null as string | null,
     isDirectAudioActive,
     loadAndPlay,
+    prefetchTrack,
     play,
     pause,
     seekTo,

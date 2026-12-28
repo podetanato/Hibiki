@@ -35,19 +35,91 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
+const FIRST_CHUNK_BYTES = 256 * 1024; // 256 KB (~16s of 128kbps AAC; holds complete ftyp+moov+sidx+first ~163KB moof/mdat fragment)
+const NEXT_CHUNK_BYTES = 512 * 1024; // 512 KB (~32s) progressive chunks for low-latency streaming
+const MAX_FIRST_CHUNK_ENTRIES = 12; // ~3 MB max memory footprint
+
+interface FirstChunkEntry {
+  bytes: Buffer;
+  contentType: string;
+  totalLength: number;
+  expiresAt: number;
+}
+
 const searchCache = new Map<string, CacheEntry<SearchTrackResult[]>>();
 const lyricsCache = new Map<
   string,
   CacheEntry<{ syncedLyrics: string | null; plainLyrics: string | null; found: boolean }>
 >();
 const trackInfoCache = new Map<string, CacheEntry<TrackStreamInfo>>();
+const trackInfoInFlight = new Map<string, Promise<TrackStreamInfo>>();
 const trackFormatUrlCache = new Map<
   string,
   CacheEntry<{ audio?: string; audiolow?: string; host: string }>
 >();
 const relatedCache = new Map<string, CacheEntry<SearchTrackResult[]>>();
 const streamLocationCache = new Map<string, CacheEntry<{ url: string; host: string }>>();
+const firstChunkCache = new Map<string, FirstChunkEntry>();
+const warmupInFlight = new Map<string, Promise<{ ok: boolean; cached: boolean; bytes: number }>>();
+const unavailableItagCache = new Map<string, CacheEntry<true>>();
 const MAX_CACHE_ENTRIES = 120;
+
+function getFirstChunk(key: string): FirstChunkEntry | null {
+  const entry = firstChunkCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    firstChunkCache.delete(key);
+    return null;
+  }
+  // Refresh LRU order
+  firstChunkCache.delete(key);
+  firstChunkCache.set(key, entry);
+  return entry;
+}
+
+function setFirstChunk(key: string, entry: Omit<FirstChunkEntry, 'expiresAt'>): void {
+  if (entry.bytes.length === 0 || entry.totalLength <= 0) return;
+  if (firstChunkCache.has(key)) {
+    firstChunkCache.delete(key);
+  } else if (firstChunkCache.size >= MAX_FIRST_CHUNK_ENTRIES) {
+    const oldestKey = firstChunkCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      firstChunkCache.delete(oldestKey);
+    }
+  }
+  firstChunkCache.set(key, {
+    ...entry,
+    expiresAt: Date.now() + 15 * 60 * 1000,
+  });
+}
+
+function parseRequestedRange(rangeHeader: string | undefined): { start: number; end: number | null } | null {
+  if (!rangeHeader) return { start: 0, end: null };
+  const match = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) return null;
+  const start = Number(match[1]);
+  const end = match[2] ? Number(match[2]) : null;
+  if (!Number.isFinite(start) || start < 0) return null;
+  if (end !== null && (!Number.isFinite(end) || end < start)) return null;
+  return { start, end };
+}
+
+function parseTotalLength(upstream: globalThis.Response): number {
+  const cr = upstream.headers.get('content-range');
+  if (cr) {
+    const m = /\/(\d+)\s*$/.exec(cr);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+  }
+  const cl = upstream.headers.get('content-length');
+  if (cl) {
+    const n = Number(cl);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return 0;
+}
 
 const configuredHosts = (process.env.INVIDIOUS_HOSTS || 'https://yt.omada.cafe')
   .split(',')
@@ -82,18 +154,26 @@ function getCache<T>(map: Map<string, CacheEntry<T>>, key: string): T | null {
 }
 
 function normalizeUpstreamRange(rangeHeader: string | undefined, isVercelRuntime: boolean): string | undefined {
-  if (!isVercelRuntime) return rangeHeader;
   if (!rangeHeader) {
-    return `bytes=0-${VERCEL_MAX_CHUNK_BYTES - 1}`;
+    // Only synthesize a Range header on Vercel to stay safely below the 4.5MB serverless response limit
+    return isVercelRuntime ? `bytes=0-${FIRST_CHUNK_BYTES - 1}` : undefined;
   }
   const match = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader.trim());
   if (!match) return rangeHeader;
   const start = Number(match[1]);
   const rawEnd = match[2] ? Number(match[2]) : null;
   if (!Number.isFinite(start) || start < 0) return rangeHeader;
-  const cappedEnd = start + VERCEL_MAX_CHUNK_BYTES - 1;
-  if (rawEnd === null || !Number.isFinite(rawEnd) || rawEnd - start + 1 > VERCEL_MAX_CHUNK_BYTES) {
-    return `bytes=${start}-${cappedEnd}`;
+
+  // Progressive chunk sizing on ALL runtimes so browsers & reverse proxies return 206 Partial Content
+  // and begin playing from the first loaded fragment immediately instead of buffering the whole song.
+  const openEndedChunkSize = start === 0 ? FIRST_CHUNK_BYTES : NEXT_CHUNK_BYTES;
+  const maxChunkBytes = isVercelRuntime ? VERCEL_MAX_CHUNK_BYTES : Math.max(openEndedChunkSize, VERCEL_MAX_CHUNK_BYTES);
+
+  if (rawEnd === null || !Number.isFinite(rawEnd)) {
+    return `bytes=${start}-${start + openEndedChunkSize - 1}`;
+  }
+  if (rawEnd - start + 1 > maxChunkBytes) {
+    return `bytes=${start}-${start + maxChunkBytes - 1}`;
   }
   return `bytes=${start}-${rawEnd}`;
 }
@@ -389,6 +469,18 @@ async function fetchTrackInfoFromInvidious(videoId: string): Promise<TrackStream
   const cached = getCache(trackInfoCache, videoId);
   if (cached) return cached;
 
+  const inflight = trackInfoInFlight.get(videoId);
+  if (inflight) return inflight;
+
+  const task = fetchTrackInfoFromInvidiousUncached(videoId).finally(() => {
+    trackInfoInFlight.delete(videoId);
+  });
+  trackInfoInFlight.set(videoId, task);
+  return task;
+}
+
+async function fetchTrackInfoFromInvidiousUncached(videoId: string): Promise<TrackStreamInfo> {
+
   for (const host of getOrderedInvidiousHosts()) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const controller = new AbortController();
@@ -549,6 +641,463 @@ export function createApiRouter(): express.Router {
     res.json(info);
   });
 
+  function buildCandidateTargets(
+    videoId: string,
+    kind: 'audio' | 'audiolow',
+    forceRefresh: boolean,
+    info?: TrackStreamInfo | null
+  ): Array<{ url: string; host: string; fromCache: boolean; cacheKey: string }> {
+    const defaultItag = kind === 'audiolow' ? '139' : '140';
+    const itag = info
+      ? kind === 'audiolow'
+        ? info.audioLowItag || info.audioItag || defaultItag
+        : info.audioItag || defaultItag
+      : defaultItag;
+    const streamCacheKey = `${videoId}::${kind}`;
+    const hosts = info?.host
+      ? [info.host, ...getOrderedInvidiousHosts().filter((h) => h !== info.host)]
+      : getOrderedInvidiousHosts();
+
+    const formatUrls = getCache(trackFormatUrlCache, videoId);
+    const rawFormatUrl =
+      kind === 'audiolow' ? formatUrls?.audiolow || formatUrls?.audio : formatUrls?.audio;
+
+    const cachedLoc = forceRefresh ? null : getCache(streamLocationCache, streamCacheKey);
+    const targets: Array<{ url: string; host: string; fromCache: boolean; cacheKey: string }> = [];
+    const seen = new Set<string>();
+    const pushUnique = (url: string, host: string, fromCache: boolean) => {
+      if (seen.has(url)) return;
+      seen.add(url);
+      targets.push({ url, host, fromCache, cacheKey: streamCacheKey });
+    };
+
+    if (cachedLoc) {
+      pushUnique(cachedLoc.url, cachedLoc.host, true);
+    }
+    if (rawFormatUrl) {
+      try {
+        const parsedFmt = new URL(rawFormatUrl);
+        for (const host of hosts) {
+          if (parsedFmt.pathname === '/videoplayback') {
+            const sep = parsedFmt.search ? '&' : '?';
+            const hostParam = parsedFmt.searchParams.has('host')
+              ? ''
+              : `${sep}host=${encodeURIComponent(parsedFmt.host)}`;
+            pushUnique(`${host}/companion/videoplayback${parsedFmt.search}${hostParam}`, host, false);
+          }
+          pushUnique(`${host}${parsedFmt.pathname}${parsedFmt.search}`, host, false);
+        }
+      } catch {
+        // Ignore invalid format URL
+      }
+    }
+    // Hit /companion/latest_version directly first to eliminate an extra 302 hop
+    for (const host of hosts) {
+      const encoded = encodeURIComponent(videoId);
+      const itagEnc = encodeURIComponent(itag);
+      const skipItag = getCache(unavailableItagCache, `${videoId}::${itag}`);
+      if (!skipItag) {
+        pushUnique(`${host}/companion/latest_version?id=${encoded}&itag=${itagEnc}&local=true`, host, false);
+      }
+      if (kind === 'audiolow' && itag !== '140') {
+        pushUnique(`${host}/companion/latest_version?id=${encoded}&itag=140&local=true`, host, false);
+      }
+      if (!skipItag) {
+        pushUnique(`${host}/latest_version?id=${encoded}&itag=${itagEnc}&local=true`, host, false);
+      }
+    }
+    return targets;
+  }
+
+  async function warmStreamFirstChunk(
+    videoId: string,
+    kind: 'audio' | 'audiolow'
+  ): Promise<{ ok: boolean; cached: boolean; bytes: number }> {
+    const chunkKey = `${videoId}::${kind}`;
+    const existing = getFirstChunk(chunkKey);
+    if (existing) {
+      return { ok: true, cached: true, bytes: existing.bytes.length };
+    }
+    const inflight = warmupInFlight.get(chunkKey);
+    if (inflight) return inflight;
+
+    const task = (async () => {
+      const cachedInfo = getCache(trackInfoCache, videoId);
+      if (cachedInfo?.isLive) {
+        return { ok: false, cached: false, bytes: 0 };
+      }
+      const targets = buildCandidateTargets(videoId, kind, false, cachedInfo);
+      const failedCompanionHosts = new Set<string>();
+
+      for (const target of targets) {
+        // If /companion/latest_version already returned 5xx/404 on this host, /latest_version just redirects back to it
+        if (failedCompanionHosts.has(target.host) && target.url.includes('/latest_version?')) {
+          continue;
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 9000);
+        try {
+          const upstream = await fetch(target.url, {
+            method: 'GET',
+            headers: {
+              'User-Agent': 'HibikiMusicPlayer/1.0',
+              Accept: '*/*',
+              Range: `bytes=0-${FIRST_CHUNK_BYTES - 1}`,
+            },
+            signal: controller.signal,
+          });
+          clearTimeout(timeout);
+
+          const rawContentType = (upstream.headers.get('content-type') || '').toLowerCase();
+          const isInvalidMedia =
+            (!upstream.ok && upstream.status !== 206) ||
+            rawContentType.includes('text/html') ||
+            rawContentType.includes('text/plain');
+          if (isInvalidMedia) {
+            if (target.fromCache) {
+              streamLocationCache.delete(target.cacheKey);
+            }
+            if (
+              target.url.includes('/companion/latest_version?') &&
+              (upstream.status >= 500 || upstream.status === 404)
+            ) {
+              failedCompanionHosts.add(target.host);
+              const itagMatch = /[?&]itag=(\d+)/.exec(target.url);
+              if (itagMatch && itagMatch[1] === '139') {
+                setCache(unavailableItagCache, `${videoId}::139`, true, 15 * 60 * 1000);
+              }
+            }
+            await upstream.body?.cancel().catch(() => {});
+            continue;
+          }
+
+          const totalLength = parseTotalLength(upstream);
+          const contentType = upstream.headers.get('content-type') || 'audio/mp4';
+          const arrBuf = await upstream.arrayBuffer();
+          const buf = Buffer.from(arrBuf);
+          if (buf.length === 0) continue;
+
+          preferredInvidiousHost = target.host;
+          if (upstream.url && upstream.url.startsWith('https://')) {
+            setCache(
+              streamLocationCache,
+              target.cacheKey,
+              { url: upstream.url, host: target.host },
+              20 * 60 * 1000
+            );
+          }
+          if (totalLength > 0) {
+            setFirstChunk(chunkKey, {
+              bytes: buf.subarray(0, FIRST_CHUNK_BYTES),
+              contentType,
+              totalLength,
+            });
+          }
+          return { ok: true, cached: false, bytes: buf.length };
+        } catch {
+          clearTimeout(timeout);
+        }
+      }
+      return { ok: false, cached: false, bytes: 0 };
+    })().finally(() => {
+      warmupInFlight.delete(chunkKey);
+    });
+
+    warmupInFlight.set(chunkKey, task);
+    return task;
+  }
+
+  router.get('/warmup', async (req: Request, res: Response) => {
+    const videoId = typeof req.query.videoId === 'string' ? req.query.videoId.trim() : '';
+    const kind = req.query.kind === 'audiolow' ? 'audiolow' : 'audio';
+    if (!VIDEO_ID_REGEX.test(videoId)) {
+      res.status(400).json({ ok: false, error: '有効なYouTube動画IDを指定してください。' });
+      return;
+    }
+    const result = await warmStreamFirstChunk(videoId, kind);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  });
+
+  // Query-parameter bounded chunk endpoint (returns HTTP 200 with exact Content-Length)
+  // Immune to reverse proxies/CDNs/browsers that strip Range headers or buffer open-ended streams.
+  router.get('/chunk', async (req: Request, res: Response) => {
+    const videoId = typeof req.query.videoId === 'string' ? req.query.videoId.trim() : '';
+    const kind = req.query.kind === 'audiolow' ? 'audiolow' : 'audio';
+    const forceRefresh = req.query.retry === '1';
+
+    if (!VIDEO_ID_REGEX.test(videoId)) {
+      res.status(400).json({ error: '有効なYouTube動画IDを指定してください。' });
+      return;
+    }
+
+    const rawStart = typeof req.query.start === 'string' ? Number(req.query.start) : 0;
+    const start = Number.isFinite(rawStart) && rawStart >= 0 ? Math.floor(rawStart) : 0;
+    const defaultEnd = start + (start === 0 ? FIRST_CHUNK_BYTES : NEXT_CHUNK_BYTES) - 1;
+    const rawEnd = typeof req.query.end === 'string' ? Number(req.query.end) : defaultEnd;
+    const requestedEnd =
+      Number.isFinite(rawEnd) && rawEnd >= start
+        ? Math.min(Math.floor(rawEnd), start + VERCEL_MAX_CHUNK_BYTES - 1)
+        : defaultEnd;
+
+    const chunkKey = `${videoId}::${kind}`;
+    if (forceRefresh) {
+      trackInfoCache.delete(videoId);
+      trackFormatUrlCache.delete(videoId);
+      streamLocationCache.delete(chunkKey);
+      firstChunkCache.delete(chunkKey);
+    }
+
+    const sendChunkHeaders = (contentType: string, byteLength: number, totalLength: number, cacheStatus: string) => {
+      res.status(200);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Encoding', 'identity');
+      if (byteLength > 0) {
+        res.setHeader('Content-Length', String(byteLength));
+      }
+      if (totalLength > 0) {
+        res.setHeader('X-Hibiki-Total-Length', String(totalLength));
+      }
+      res.setHeader('X-Hibiki-Chunk-Range', byteLength > 0 ? `${start}-${start + byteLength - 1}` : `${start}-`);
+      res.setHeader('X-Hibiki-Cache', cacheStatus);
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.setHeader('Cache-Control', 'public, max-age=1800, no-transform');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Expose-Headers', 'X-Hibiki-Total-Length, X-Hibiki-Chunk-Range, X-Hibiki-Cache');
+      res.socket?.setNoDelay(true);
+      res.flushHeaders();
+    };
+
+    // Fast path: serve from in-memory first-chunk cache when start === 0
+    if (!forceRefresh && start === 0) {
+      let cachedChunk = getFirstChunk(chunkKey);
+      if (!cachedChunk) {
+        const inflightWarmup = warmupInFlight.get(chunkKey);
+        if (inflightWarmup) {
+          await Promise.race([
+            inflightWarmup.catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+          ]);
+          cachedChunk = getFirstChunk(chunkKey);
+        }
+      }
+      if (cachedChunk && cachedChunk.totalLength > 0) {
+        const maxCachedEnd = cachedChunk.bytes.length - 1;
+        const targetEnd = Math.min(requestedEnd, cachedChunk.totalLength - 1);
+        if (targetEnd <= maxCachedEnd) {
+          const slice = cachedChunk.bytes.subarray(0, targetEnd + 1);
+          sendChunkHeaders(cachedChunk.contentType, slice.length, cachedChunk.totalLength, 'hit');
+          res.end(slice);
+          return;
+        }
+      }
+    }
+
+    let info = forceRefresh ? await fetchTrackInfoFromInvidious(videoId) : getCache(trackInfoCache, videoId);
+    if (info?.isLive) {
+      res.status(422).json({ error: 'ライブ配信のダイレクト音声ストリームは非対応です。' });
+      return;
+    }
+
+    const expectedLen = requestedEnd - start + 1;
+    const tryChunkTargets = async (
+      targets: Array<{ url: string; host: string; fromCache: boolean; cacheKey: string }>
+    ): Promise<boolean> => {
+      const failedCompanionHosts = new Set<string>();
+      for (const target of targets) {
+        if (failedCompanionHosts.has(target.host) && target.url.includes('/latest_version?')) {
+          continue;
+        }
+        const controller = new AbortController();
+        const connectTimeout = setTimeout(() => controller.abort(), 12000);
+        const onClientClose = () => {
+          if (!res.writableEnded) {
+            controller.abort();
+          }
+        };
+        res.on('close', onClientClose);
+
+        try {
+          const upstream = await fetch(target.url, {
+            method: 'GET',
+            headers: {
+              'User-Agent': 'HibikiMusicPlayer/1.0',
+              Accept: '*/*',
+              Range: `bytes=${start}-${requestedEnd}`,
+            },
+            signal: controller.signal,
+          });
+          clearTimeout(connectTimeout);
+
+          const rawContentType = (upstream.headers.get('content-type') || '').toLowerCase();
+          const isInvalidMedia =
+            (!upstream.ok && upstream.status !== 206) ||
+            rawContentType.includes('text/html') ||
+            rawContentType.includes('text/plain');
+
+          if (isInvalidMedia) {
+            if (target.fromCache) {
+              streamLocationCache.delete(target.cacheKey);
+            }
+            if (
+              target.url.includes('/companion/latest_version?') &&
+              (upstream.status >= 500 || upstream.status === 404)
+            ) {
+              failedCompanionHosts.add(target.host);
+              const itagMatch = /[?&]itag=(\d+)/.exec(target.url);
+              if (itagMatch && itagMatch[1] === '139') {
+                setCache(unavailableItagCache, `${videoId}::139`, true, 15 * 60 * 1000);
+              }
+            }
+            if (!target.fromCache && (upstream.status === 403 || upstream.status === 404 || upstream.status === 410)) {
+              trackFormatUrlCache.delete(videoId);
+              trackInfoCache.delete(videoId);
+            }
+            await upstream.body?.cancel().catch(() => {});
+            res.off('close', onClientClose);
+            continue;
+          }
+
+          preferredInvidiousHost = target.host;
+          if (upstream.url && upstream.url.startsWith('https://')) {
+            setCache(
+              streamLocationCache,
+              target.cacheKey,
+              { url: upstream.url, host: target.host },
+              20 * 60 * 1000
+            );
+          }
+
+          const contentType = upstream.headers.get('content-type') || 'audio/mp4';
+          const totalLength = parseTotalLength(upstream);
+
+          if (!upstream.body) {
+            res.off('close', onClientClose);
+            continue;
+          }
+
+          // Stream exact [start..requestedEnd] bytes even if upstream ignored Range and sent HTTP 200
+          const isPartialUpstream = upstream.status === 206;
+          const exactExpectedLen =
+            totalLength > 0 ? Math.max(0, Math.min(expectedLen, totalLength - start)) : expectedLen;
+          const clHeader = upstream.headers.get('content-length');
+          const declaredLen = clHeader ? Number(clHeader) : 0;
+          const responseLen =
+            isPartialUpstream && Number.isFinite(declaredLen) && declaredLen > 0
+              ? Math.min(declaredLen, expectedLen)
+              : exactExpectedLen;
+          // Only declare Content-Length when upstream gave us a known file/part size (prevents ERR_CONTENT_LENGTH_MISMATCH at EOF)
+          const advertisedLen =
+            totalLength > 0 || (isPartialUpstream && Number.isFinite(declaredLen) && declaredLen > 0)
+              ? responseLen
+              : 0;
+
+          sendChunkHeaders(contentType, advertisedLen, totalLength, 'miss');
+
+          const minCaptureTarget = Math.min(192 * 1024, totalLength > 0 ? totalLength : 192 * 1024);
+          const shouldCaptureFirstChunk =
+            start === 0 &&
+            requestedEnd >= minCaptureTarget - 1 &&
+            totalLength > 0 &&
+            !getFirstChunk(chunkKey);
+          const captureChunks: Buffer[] = [];
+          let capturedBytes = 0;
+          let streamPos = isPartialUpstream ? start : 0;
+          let sentBytes = 0;
+
+          const reader = upstream.body.getReader();
+          try {
+            while (sentBytes < responseLen) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (!value || value.length === 0) continue;
+
+              const chunkBuf = Buffer.from(value);
+              const chunkEnd = streamPos + chunkBuf.length;
+              if (chunkEnd <= start) {
+                streamPos = chunkEnd;
+                continue;
+              }
+              const sliceStart = Math.max(0, start - streamPos);
+              const remainingToSend = responseLen - sentBytes;
+              const sliceEnd = Math.min(chunkBuf.length, sliceStart + remainingToSend);
+              const outSlice =
+                sliceStart === 0 && sliceEnd === chunkBuf.length
+                  ? chunkBuf
+                  : chunkBuf.subarray(sliceStart, sliceEnd);
+              streamPos = chunkEnd;
+
+              if (shouldCaptureFirstChunk && capturedBytes < FIRST_CHUNK_BYTES) {
+                const remCap = FIRST_CHUNK_BYTES - capturedBytes;
+                captureChunks.push(outSlice.length > remCap ? outSlice.subarray(0, remCap) : outSlice);
+                capturedBytes += Math.min(outSlice.length, remCap);
+              }
+
+              sentBytes += outSlice.length;
+              if (!res.writableEnded) {
+                const ok = res.write(outSlice);
+                if (!ok) {
+                  await new Promise<void>((resolve) => {
+                    const doneWait = () => {
+                      res.off('drain', doneWait);
+                      res.off('close', doneWait);
+                      resolve();
+                    };
+                    res.once('drain', doneWait);
+                    res.once('close', doneWait);
+                  });
+                }
+              }
+            }
+          } finally {
+            await reader.cancel().catch(() => {});
+            res.off('close', onClientClose);
+          }
+
+          if (shouldCaptureFirstChunk && capturedBytes >= Math.min(FIRST_CHUNK_BYTES, exactExpectedLen)) {
+            const combined = Buffer.concat(captureChunks);
+            setFirstChunk(chunkKey, {
+              bytes: combined.subarray(0, FIRST_CHUNK_BYTES),
+              contentType,
+              totalLength,
+            });
+          }
+
+          if (!res.writableEnded) {
+            res.end();
+          }
+          return true;
+        } catch {
+          clearTimeout(connectTimeout);
+          res.off('close', onClientClose);
+        }
+      }
+      return false;
+    };
+
+    const initialTargets = buildCandidateTargets(videoId, kind, forceRefresh, info);
+    if (await tryChunkTargets(initialTargets)) return;
+
+    if ((!info || !getCache(trackFormatUrlCache, videoId)) && !res.headersSent) {
+      info = await fetchTrackInfoFromInvidious(videoId);
+      if (info.isLive) {
+        res.status(422).json({ error: 'ライブ配信のダイレクト音声ストリームは非対応です。' });
+        return;
+      }
+      const triedUrls = new Set(initialTargets.map((t) => t.url));
+      const fallbackTargets = buildCandidateTargets(videoId, kind, true, info).filter(
+        (t) => !triedUrls.has(t.url)
+      );
+      if (fallbackTargets.length > 0 && (await tryChunkTargets(fallbackTargets))) {
+        return;
+      }
+    }
+
+    if (!res.headersSent) {
+      res.status(502).json({ error: '音声チャンクを取得できませんでした。' });
+    }
+  });
+
   router.get('/stream', async (req: Request, res: Response) => {
     const videoId = typeof req.query.videoId === 'string' ? req.query.videoId.trim() : '';
     const kind = req.query.kind === 'audiolow' ? 'audiolow' : 'audio';
@@ -559,171 +1108,261 @@ export function createApiRouter(): express.Router {
       return;
     }
 
+    const chunkKey = `${videoId}::${kind}`;
+    const rawRangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+    const parsedRange = parseRequestedRange(rawRangeHeader);
+
     if (forceRefresh) {
       trackInfoCache.delete(videoId);
       trackFormatUrlCache.delete(videoId);
+      streamLocationCache.delete(chunkKey);
+      firstChunkCache.delete(chunkKey);
     }
 
-    const info = await fetchTrackInfoFromInvidious(videoId);
-    if (info.isLive) {
+    // Fast path 1: Instant serve from in-memory first-chunk cache ONLY when client sent an explicit Range header starting at 0
+    // (RFC 9110: never return 206 Partial Content if the client did not send a Range header)
+    if (!forceRefresh && rawRangeHeader && parsedRange && parsedRange.start === 0) {
+      let cachedChunk = getFirstChunk(chunkKey);
+      if (!cachedChunk) {
+        const inflightWarmup = warmupInFlight.get(chunkKey);
+        if (inflightWarmup) {
+          await Promise.race([
+            inflightWarmup.catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+          ]);
+          cachedChunk = getFirstChunk(chunkKey);
+        }
+      }
+      if (cachedChunk && cachedChunk.totalLength > 0) {
+        const maxCachedEnd = cachedChunk.bytes.length - 1;
+        const hasEnoughForRequest =
+          parsedRange.end !== null
+            ? Math.min(parsedRange.end, cachedChunk.totalLength - 1) <= maxCachedEnd
+            : maxCachedEnd >= Math.min(FIRST_CHUNK_BYTES, cachedChunk.totalLength) - 1;
+        if (hasEnoughForRequest) {
+          const requestedEnd =
+            parsedRange.end !== null
+              ? Math.min(parsedRange.end, cachedChunk.totalLength - 1, maxCachedEnd)
+              : maxCachedEnd;
+          const slice = cachedChunk.bytes.subarray(0, requestedEnd + 1);
+          res.status(206);
+          res.setHeader('Content-Type', cachedChunk.contentType);
+          res.setHeader('Content-Encoding', 'identity');
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Content-Length', String(slice.length));
+          res.setHeader('Content-Range', `bytes 0-${requestedEnd}/${cachedChunk.totalLength}`);
+          res.setHeader('Cache-Control', 'public, max-age=1800, no-transform');
+          res.setHeader('Vary', 'Range');
+          res.setHeader('X-Accel-Buffering', 'no');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('X-Hibiki-Cache', 'hit');
+          res.socket?.setNoDelay(true);
+          res.flushHeaders();
+          if (req.method === 'HEAD') {
+            res.end();
+            return;
+          }
+          res.end(slice);
+          return;
+        }
+      }
+    }
+
+    // Fast path 2: Hit cached format URL or /companion/latest_version first.
+    // Only fall back to /api/v1/videos/:id if companion fails (never block on trackInfo if cached URL exists).
+    let info = forceRefresh ? await fetchTrackInfoFromInvidious(videoId) : getCache(trackInfoCache, videoId);
+    if (info?.isLive) {
       res.status(422).json({ error: 'ライブ配信のダイレクト音声ストリームは非対応です。' });
       return;
     }
 
-    const itag =
-      kind === 'audiolow'
-        ? info.audioLowItag || info.audioItag || '140'
-        : info.audioItag || '140';
-
-    const hosts = info.host
-      ? [info.host, ...getOrderedInvidiousHosts().filter((h) => h !== info.host)]
-      : getOrderedInvidiousHosts();
-
-    const formatUrls = getCache(trackFormatUrlCache, videoId);
-    const rawFormatUrl =
-      kind === 'audiolow' ? formatUrls?.audiolow || formatUrls?.audio : formatUrls?.audio;
-
-    const rawRangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
     const rangeHeader = normalizeUpstreamRange(rawRangeHeader, isVercel);
-    const streamCacheKey = `${videoId}::${kind}::${itag}`;
-    const cachedLoc = forceRefresh ? null : getCache(streamLocationCache, streamCacheKey);
 
-    const candidateTargets: Array<{ url: string; host: string; fromCache: boolean }> = [];
-    if (cachedLoc) {
-      candidateTargets.push({ url: cachedLoc.url, host: cachedLoc.host, fromCache: true });
-    }
-    if (rawFormatUrl) {
-      try {
-        const parsedFmt = new URL(rawFormatUrl);
-        for (const host of hosts) {
-          candidateTargets.push({
-            url: `${host}${parsedFmt.pathname}${parsedFmt.search}`,
-            host,
-            fromCache: false,
-          });
-          if (parsedFmt.pathname === '/videoplayback') {
-            candidateTargets.push({
-              url: `${host}/companion/videoplayback${parsedFmt.search}`,
-              host,
-              fromCache: false,
-            });
-          }
-        }
-      } catch {
-        // Ignore invalid format URL
-      }
-    }
-    for (const host of hosts) {
-      candidateTargets.push({
-        url: `${host}/latest_version?id=${encodeURIComponent(videoId)}&itag=${encodeURIComponent(itag)}&local=true`,
-        host,
-        fromCache: false,
-      });
-    }
-
-    for (const target of candidateTargets) {
-      const controller = new AbortController();
-      const connectTimeout = setTimeout(() => controller.abort(), 12000);
-      const onClientClose = () => {
-        if (!res.writableEnded) {
-          controller.abort();
-        }
-      };
-      res.on('close', onClientClose);
-
-      try {
-        const headers: Record<string, string> = {
-          'User-Agent': 'HibikiMusicPlayer/1.0',
-          Accept: '*/*',
-        };
-        if (rangeHeader) {
-          headers.Range = rangeHeader;
-        }
-
-        const upstream = await fetch(target.url, {
-          method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-          headers,
-          signal: controller.signal,
-        });
-        clearTimeout(connectTimeout);
-
-        const rawContentType = (upstream.headers.get('content-type') || '').toLowerCase();
-        const isInvalidMedia =
-          (!upstream.ok && upstream.status !== 206) ||
-          rawContentType.includes('text/html') ||
-          rawContentType.includes('text/plain');
-
-        if (isInvalidMedia) {
-          if (target.fromCache) {
-            streamLocationCache.delete(streamCacheKey);
-          }
-          if (upstream.status === 403 || upstream.status === 404 || upstream.status === 410) {
-            trackFormatUrlCache.delete(videoId);
-            trackInfoCache.delete(videoId);
-          }
-          await upstream.body?.cancel().catch(() => {});
-          res.off('close', onClientClose);
+    const tryTargets = async (
+      targets: Array<{ url: string; host: string; fromCache: boolean; cacheKey: string }>
+    ): Promise<boolean> => {
+      const failedCompanionHosts = new Set<string>();
+      for (const target of targets) {
+        if (failedCompanionHosts.has(target.host) && target.url.includes('/latest_version?')) {
           continue;
         }
-
-        preferredInvidiousHost = target.host;
-        if (upstream.url && upstream.url.startsWith('https://')) {
-          setCache(
-            streamLocationCache,
-            streamCacheKey,
-            { url: upstream.url, host: target.host },
-            20 * 60 * 1000
-          );
-        }
-
-        const contentType = upstream.headers.get('content-type') || 'audio/mp4';
-        const contentLength = upstream.headers.get('content-length');
-        const contentRange = upstream.headers.get('content-range');
-        const acceptRanges = upstream.headers.get('accept-ranges') || 'bytes';
-
-        res.status(upstream.status);
-        res.setHeader('Content-Type', contentType);
-        res.setHeader('Accept-Ranges', acceptRanges);
-        res.setHeader('Cache-Control', 'public, max-age=1800');
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        if (contentLength) res.setHeader('Content-Length', contentLength);
-        if (contentRange) res.setHeader('Content-Range', contentRange);
-
-        if (req.method === 'HEAD' || !upstream.body) {
-          res.off('close', onClientClose);
-          res.end();
-          return;
-        }
-
-        const reader = upstream.body.getReader();
-        const pump = async () => {
-          try {
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) {
-                res.end();
-                break;
-              }
-              if (value && !res.writableEnded) {
-                const ok = res.write(Buffer.from(value));
-                if (!ok) {
-                  await new Promise<void>((resolve) => res.once('drain', resolve));
-                }
-              }
-            }
-          } catch {
-            if (!res.writableEnded) {
-              res.end();
-            }
-          } finally {
-            res.off('close', onClientClose);
+        const controller = new AbortController();
+        const connectTimeout = setTimeout(() => controller.abort(), 12000);
+        const onClientClose = () => {
+          if (!res.writableEnded) {
+            controller.abort();
           }
         };
-        void pump();
+        res.on('close', onClientClose);
+
+        try {
+          const headers: Record<string, string> = {
+            'User-Agent': 'HibikiMusicPlayer/1.0',
+            Accept: '*/*',
+          };
+          if (rangeHeader) {
+            headers.Range = rangeHeader;
+          }
+
+          const upstream = await fetch(target.url, {
+            method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+            headers,
+            signal: controller.signal,
+          });
+          clearTimeout(connectTimeout);
+
+          const rawContentType = (upstream.headers.get('content-type') || '').toLowerCase();
+          const isInvalidMedia =
+            (!upstream.ok && upstream.status !== 206) ||
+            rawContentType.includes('text/html') ||
+            rawContentType.includes('text/plain');
+
+          if (isInvalidMedia) {
+            if (target.fromCache) {
+              streamLocationCache.delete(target.cacheKey);
+            }
+            if (
+              target.url.includes('/companion/latest_version?') &&
+              (upstream.status >= 500 || upstream.status === 404)
+            ) {
+              failedCompanionHosts.add(target.host);
+              const itagMatch = /[?&]itag=(\d+)/.exec(target.url);
+              if (itagMatch && itagMatch[1] === '139') {
+                setCache(unavailableItagCache, `${videoId}::139`, true, 15 * 60 * 1000);
+              }
+            }
+            if (!target.fromCache && (upstream.status === 403 || upstream.status === 404 || upstream.status === 410)) {
+              trackFormatUrlCache.delete(videoId);
+              trackInfoCache.delete(videoId);
+            }
+            await upstream.body?.cancel().catch(() => {});
+            res.off('close', onClientClose);
+            continue;
+          }
+
+          preferredInvidiousHost = target.host;
+          if (upstream.url && upstream.url.startsWith('https://')) {
+            setCache(
+              streamLocationCache,
+              target.cacheKey,
+              { url: upstream.url, host: target.host },
+              20 * 60 * 1000
+            );
+          }
+
+          const contentType = upstream.headers.get('content-type') || 'audio/mp4';
+          const contentLength = upstream.headers.get('content-length');
+          const contentRange = upstream.headers.get('content-range');
+          const acceptRanges = upstream.headers.get('accept-ranges') || 'bytes';
+          const totalLength = parseTotalLength(upstream);
+
+          res.status(upstream.status);
+          res.setHeader('Content-Type', contentType);
+          res.setHeader('Content-Encoding', 'identity');
+          res.setHeader('Accept-Ranges', acceptRanges);
+          res.setHeader('Cache-Control', 'public, max-age=1800, no-transform');
+          res.setHeader('Vary', 'Range');
+          res.setHeader('X-Accel-Buffering', 'no');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('X-Hibiki-Cache', 'miss');
+          if (contentLength) res.setHeader('Content-Length', contentLength);
+          if (contentRange) res.setHeader('Content-Range', contentRange);
+          res.socket?.setNoDelay(true);
+          // Flush headers right away so <audio> can decode and play the very first bytes immediately
+          res.flushHeaders();
+
+          if (req.method === 'HEAD' || !upstream.body) {
+            res.off('close', onClientClose);
+            res.end();
+            return true;
+          }
+
+          const shouldCaptureFirstChunk =
+            parsedRange !== null &&
+            parsedRange.start === 0 &&
+            (parsedRange.end === null || parsedRange.end >= FIRST_CHUNK_BYTES - 1) &&
+            totalLength > 0 &&
+            !getFirstChunk(chunkKey);
+          const captureChunks: Buffer[] = [];
+          let capturedBytes = 0;
+          let firstChunkSaved = false;
+
+          const reader = upstream.body.getReader();
+          const pump = async () => {
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) {
+                  if (shouldCaptureFirstChunk && !firstChunkSaved && capturedBytes > 0) {
+                    firstChunkSaved = true;
+                    const combined = Buffer.concat(captureChunks);
+                    setFirstChunk(chunkKey, {
+                      bytes: combined.subarray(0, FIRST_CHUNK_BYTES),
+                      contentType,
+                      totalLength,
+                    });
+                  }
+                  res.end();
+                  break;
+                }
+                if (value && !res.writableEnded) {
+                  const buf = Buffer.from(value);
+                  if (shouldCaptureFirstChunk && !firstChunkSaved && capturedBytes < FIRST_CHUNK_BYTES) {
+                    const remaining = FIRST_CHUNK_BYTES - capturedBytes;
+                    captureChunks.push(buf.length > remaining ? buf.subarray(0, remaining) : buf);
+                    capturedBytes += Math.min(buf.length, remaining);
+                    if (capturedBytes >= FIRST_CHUNK_BYTES) {
+                      firstChunkSaved = true;
+                      const combined = Buffer.concat(captureChunks);
+                      setFirstChunk(chunkKey, {
+                        bytes: combined.subarray(0, FIRST_CHUNK_BYTES),
+                        contentType,
+                        totalLength,
+                      });
+                    }
+                  }
+                  const ok = res.write(buf);
+                  if (!ok) {
+                    await new Promise<void>((resolve) => res.once('drain', resolve));
+                  }
+                }
+              }
+            } catch {
+              if (!res.writableEnded) {
+                res.end();
+              }
+            } finally {
+              res.off('close', onClientClose);
+            }
+          };
+          void pump();
+          return true;
+        } catch {
+          clearTimeout(connectTimeout);
+          res.off('close', onClientClose);
+        }
+      }
+      return false;
+    };
+
+    const initialTargets = buildCandidateTargets(videoId, kind, forceRefresh, info);
+    const streamed = await tryTargets(initialTargets);
+    if (streamed) return;
+
+    // Fallback: if direct companion path failed without fresh trackInfo (or cached format URL expired), fetch trackInfo now
+    if ((!info || !getCache(trackFormatUrlCache, videoId)) && !res.headersSent) {
+      info = await fetchTrackInfoFromInvidious(videoId);
+      if (info.isLive) {
+        res.status(422).json({ error: 'ライブ配信のダイレクト音声ストリームは非対応です。' });
         return;
-      } catch {
-        clearTimeout(connectTimeout);
-        res.off('close', onClientClose);
+      }
+      const triedUrls = new Set(initialTargets.map((t) => t.url));
+      const fallbackTargets = buildCandidateTargets(videoId, kind, true, info).filter(
+        (t) => !triedUrls.has(t.url)
+      );
+      if (fallbackTargets.length > 0) {
+        const fallbackOk = await tryTargets(fallbackTargets);
+        if (fallbackOk) return;
       }
     }
 

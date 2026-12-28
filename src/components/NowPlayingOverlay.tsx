@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { LyricsLine, NowPlayingTab, RepeatMode, Track } from '../types/music';
+import type { BufferedRange } from '../hooks/useYouTubePlayer';
 import { findActiveLyricIndex, formatDuration } from '../utils/musicUtils';
 import { ArtworkImage } from './ArtworkImage';
 
@@ -28,6 +29,8 @@ interface NowPlayingOverlayProps {
   queue: Track[];
   relatedTracks: Track[];
   isPlaying: boolean;
+  buffering?: boolean;
+  bufferedRanges?: BufferedRange[];
   isLiked: boolean;
   currentTimeSec: number;
   durationSec: number;
@@ -81,6 +84,8 @@ export function NowPlayingOverlay({
   queue,
   relatedTracks,
   isPlaying,
+  buffering = false,
+  bufferedRanges = [],
   isLiked,
   currentTimeSec,
   durationSec,
@@ -245,19 +250,59 @@ export function NowPlayingOverlay({
               </div>
             </div>
 
-            {/* Seek Slider */}
+            {/* Seek Slider with YouTube-style buffered ranges */}
             <div className="mt-5">
-              <input
-                type="range"
-                min={0}
-                max={effectiveDuration > 0 ? effectiveDuration : 100}
-                step={1}
-                disabled={Boolean(track.isLive) || effectiveDuration <= 0}
-                value={effectiveDuration > 0 ? Math.min(currentTimeSec, effectiveDuration) : 0}
-                onChange={(e) => onSeek(Number(e.target.value))}
-                aria-label="詳細プレイヤーのシークバー"
-                className="studio-slider w-full disabled:opacity-40"
-              />
+              <div className="group relative flex h-5 items-center">
+                <div className="relative h-[4px] w-full overflow-hidden rounded-full bg-white/[0.14] transition-[height] group-hover:h-[6px]">
+                  {!track.isLive &&
+                    effectiveDuration > 0 &&
+                    bufferedRanges.map((range, i) => {
+                      const leftPct = Math.min(100, Math.max(0, (range.start / effectiveDuration) * 100));
+                      const rightPct = Math.min(100, Math.max(leftPct, (range.end / effectiveDuration) * 100));
+                      return (
+                        <div
+                          key={`${i}-${Math.round(range.start)}`}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 bg-white/[0.3] transition-[width] duration-200"
+                          style={{ left: `${leftPct}%`, width: `${rightPct - leftPct}%` }}
+                        />
+                      );
+                    })}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 bg-[#E83B3B] transition-[width] duration-150"
+                    style={{
+                      width: `${
+                        track.isLive
+                          ? 100
+                          : effectiveDuration > 0
+                            ? Math.min(100, Math.max(0, (currentTimeSec / effectiveDuration) * 100))
+                            : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+                {!track.isLive && effectiveDuration > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full bg-white shadow transition-transform group-hover:scale-110"
+                    style={{
+                      left: `${Math.min(100, Math.max(0, (currentTimeSec / effectiveDuration) * 100))}%`,
+                    }}
+                  />
+                )}
+                <input
+                  type="range"
+                  min={0}
+                  max={effectiveDuration > 0 ? effectiveDuration : 100}
+                  step={1}
+                  disabled={Boolean(track.isLive) || effectiveDuration <= 0}
+                  value={effectiveDuration > 0 ? Math.min(currentTimeSec, effectiveDuration) : 0}
+                  onChange={(e) => onSeek(Number(e.target.value))}
+                  aria-label="詳細プレイヤーのシークバー"
+                  className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+                />
+              </div>
               <div className="mt-1.5 flex items-center justify-between font-mono text-xs text-[#8E8E98] tabular">
                 <span>{formatDuration(currentTimeSec)}</span>
                 <span>{track.isLive ? 'ライブ配信' : formatDuration(effectiveDuration)}</span>
@@ -311,7 +356,9 @@ export function NowPlayingOverlay({
                   aria-label={isPlaying ? '一時停止' : '再生'}
                   className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#0A0A0B] transition-transform hover:scale-105"
                 >
-                  {isPlaying ? (
+                  {buffering ? (
+                    <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#0A0A0B]/25 border-t-[#0A0A0B]" />
+                  ) : isPlaying ? (
                     <Pause size={21} className="fill-current" />
                   ) : (
                     <Play size={21} className="translate-x-[1px] fill-current" />
