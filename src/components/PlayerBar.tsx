@@ -16,7 +16,7 @@ import {
   VolumeX,
   Music2,
 } from 'lucide-react';
-import type { EmbedMode, NowPlayingTab, RepeatMode, Track } from '../types/music';
+import type { NowPlayingTab, RepeatMode, Track } from '../types/music';
 import { formatDuration } from '../utils/musicUtils';
 import { ArtworkImage } from './ArtworkImage';
 
@@ -30,7 +30,6 @@ interface PlayerBarProps {
   muted: boolean;
   shuffle: boolean;
   repeatMode: RepeatMode;
-  embedMode: EmbedMode;
   eqEnabled: boolean;
   isLiked: boolean;
   nowPlayingOpen: boolean;
@@ -45,7 +44,6 @@ interface PlayerBarProps {
   onCycleRepeat: () => void;
   onToggleLike: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
-  onEmbedModeChange: (mode: EmbedMode) => void;
   onOpenEqualizer: () => void;
   onOpenNowPlaying: (tab?: NowPlayingTab) => void;
 }
@@ -60,7 +58,6 @@ export function PlayerBar({
   muted,
   shuffle,
   repeatMode,
-  embedMode,
   eqEnabled,
   isLiked,
   nowPlayingOpen,
@@ -75,7 +72,6 @@ export function PlayerBar({
   onCycleRepeat,
   onToggleLike,
   onAddToPlaylist,
-  onEmbedModeChange,
   onOpenEqualizer,
   onOpenNowPlaying,
 }: PlayerBarProps) {
@@ -249,17 +245,6 @@ export function PlayerBar({
 
         {/* Right: Mode Switch, Queue, Lyrics, Volume, Expand */}
         <div className="hidden items-center justify-end gap-1.5 lg:flex">
-          <select
-            aria-label="再生エンジン"
-            value={embedMode}
-            onChange={(e) => onEmbedModeChange(e.target.value as EmbedMode)}
-            className="mr-1 h-8 shrink-0 rounded-md border border-white/[0.1] bg-[#16161B] px-2 text-xs text-white focus:border-white/[0.25] focus:outline-none"
-          >
-            <option value="direct">Direct</option>
-            <option value="education">Education</option>
-            <option value="nocookie">No-Cookie</option>
-            <option value="youtube">通常</option>
-          </select>
 
 
           <button

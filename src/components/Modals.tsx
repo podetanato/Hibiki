@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Check, Plus, RefreshCw, Sliders, X } from 'lucide-react';
-import type { EmbedMode, Playlist, Track } from '../types/music';
+import { Check, Plus, Sliders, X } from 'lucide-react';
+import type { Playlist, Track } from '../types/music';
 import { validateGasProxyUrl } from '../utils/musicUtils';
 
 interface CreatePlaylistModalProps {
@@ -296,57 +296,20 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
 
 interface PlaybackSettingsModalProps {
   open: boolean;
-  embedMode: EmbedMode;
   gasProxyUrl: string;
   autoPlayNext: boolean;
   lowQualityMode: boolean;
-  preventEduFullscreen: boolean;
   backgroundPlay: boolean;
   musicOnlySearch: boolean;
   eqEnabled: boolean;
   onClose: () => void;
-  onEmbedModeChange: (mode: EmbedMode) => void;
   onGasProxyUrlChange: (url: string) => void;
   onAutoPlayNextChange: (val: boolean) => void;
   onLowQualityModeChange: (val: boolean) => void;
-  onPreventEduFullscreenChange: (val: boolean) => void;
   onBackgroundPlayChange: (val: boolean) => void;
   onMusicOnlySearchChange: (val: boolean) => void;
   onOpenEqualizer: () => void;
-  onRefreshEducationParams: () => Promise<{ ok: boolean; message: string }>;
 }
-
-const EMBED_MODES: Array<{
-  id: EmbedMode;
-  title: string;
-  host: string;
-  description: string;
-}> = [
-  {
-    id: 'direct',
-    title: 'Hibiki Direct',
-    host: 'EQ・144p・BG再生',
-    description: '同一オリジン音声・144p映像ストリームで再生し、5バンドEQとiPhoneバックグラウンド再生を直接有効化します。',
-  },
-  {
-    id: 'education',
-    title: 'YouTube Education',
-    host: 'youtubeeducation.com',
-    description: 'Spreadsheet A1パラメータを使用して埋め込みURLを生成し、制限を回避して再生します（自動全画面禁止）。',
-  },
-  {
-    id: 'nocookie',
-    title: 'YouTube No-Cookie',
-    host: 'youtube-nocookie.com',
-    description: 'Cookieを保存しないプライバシー強化ドメインで埋め込み再生し、操作・歌詞同期に対応します。',
-  },
-  {
-    id: 'youtube',
-    title: '通常埋め込み',
-    host: 'www.youtube.com',
-    description: '標準のYouTube IFrame APIを使用して再生します。',
-  },
-];
 
 function SettingToggleRow({
   id,
@@ -393,28 +356,22 @@ function SettingToggleRow({
 
 export function PlaybackSettingsModal({
   open,
-  embedMode,
   gasProxyUrl,
   autoPlayNext,
   lowQualityMode,
-  preventEduFullscreen,
   backgroundPlay,
   musicOnlySearch,
   eqEnabled,
   onClose,
-  onEmbedModeChange,
   onGasProxyUrlChange,
   onAutoPlayNextChange,
   onLowQualityModeChange,
-  onPreventEduFullscreenChange,
   onBackgroundPlayChange,
   onMusicOnlySearchChange,
   onOpenEqualizer,
-  onRefreshEducationParams,
 }: PlaybackSettingsModalProps) {
   const [gasInput, setGasInput] = useState(gasProxyUrl);
   const [gasError, setGasError] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -446,14 +403,6 @@ export function PlaybackSettingsModal({
     setRefreshMsg('GASプロキシURLを保存しました');
   };
 
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    setRefreshMsg(null);
-    const result = await onRefreshEducationParams();
-    setRefreshMsg(result.message);
-    setRefreshing(false);
-  };
-
   return (
     <div
       role="dialog"
@@ -481,49 +430,17 @@ export function PlaybackSettingsModal({
         </div>
 
         <div className="space-y-6">
-          {/* Embed Mode Selector */}
-          <div>
-            <div className="mb-2.5 text-xs font-semibold text-[#D4D4D8]">再生埋め込みモード</div>
-            <div role="radiogroup" aria-label="再生埋め込みモード" className="space-y-2">
-              {EMBED_MODES.map((opt) => {
-                const selected = embedMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => onEmbedModeChange(opt.id)}
-                    className={`flex w-full items-start justify-between gap-3 rounded-lg border px-4 py-3 text-left transition-colors ${
-                      selected
-                        ? 'border-[#E83B3B]/70 bg-[#E83B3B]/10 text-white'
-                        : 'border-white/[0.08] bg-[#0D0D10] text-[#D4D4D8] hover:border-white/[0.16]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-sm font-semibold">
-                        <span>{opt.title}</span>
-                        <span className="font-mono text-[11px] font-normal text-[#8E8E98]">
-                          {opt.host}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#A1A1AA]">
-                        {opt.description}
-                      </p>
-                    </div>
-                    <span
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
-                        selected
-                          ? 'border-[#E83B3B] bg-[#E83B3B] text-white'
-                          : 'border-white/[0.2] text-transparent'
-                      }`}
-                    >
-                      <Check size={12} strokeWidth={3} />
-                    </span>
-                  </button>
-                );
-              })}
+          {/* Audio Engine Info Banner */}
+          <div className="rounded-lg border border-white/[0.08] bg-[#0D0D10] p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <span>再生方式: Direct 音声専用</span>
+              <span className="rounded bg-white/[0.1] px-1.5 py-0.5 font-mono text-[11px] text-[#A1A1AA]">
+                Audio Only
+              </span>
             </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#A1A1AA]">
+              YouTube分離配信から音声トラックのみ（AAC 128kbps / 48kbps）を直接取得して再生します。映像データの通信をゼロにし、5バンドEQやiOSバックグラウンド再生に最適化されています。
+            </p>
           </div>
 
           {/* Playback & Search Options */}
@@ -537,17 +454,10 @@ export function PlaybackSettingsModal({
             />
             <SettingToggleRow
               id="setting-low-quality"
-              label="強制最低画質モード (144p / 通信節約)"
-              description="対応プレーヤーへ最低画質 (tiny / 144p) を要求し、モバイル通信量を抑えます。"
+              label="省通信モード (48kbps AAC)"
+              description="最低ビットレートの音声トラック (48kbps AAC) を優先取得し、モバイル通信量を最大限抑えます。"
               checked={lowQualityMode}
               onChange={onLowQualityModeChange}
-            />
-            <SettingToggleRow
-              id="setting-edu-nofs"
-              label="YouTube Education 自動全画面の禁止"
-              description="Educationプレーヤーの全画面許可を無効化し、Hibiki内シークバーと再生位置を同期します。"
-              checked={preventEduFullscreen}
-              onChange={onPreventEduFullscreenChange}
             />
             <SettingToggleRow
               id="setting-bg-play"
@@ -586,26 +496,10 @@ export function PlaybackSettingsModal({
             </button>
           </div>
 
-          {/* Education A1 Parameter Refresh */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
-            <div className="text-xs text-[#A1A1AA]">
-              Educationパラメータ (Spreadsheet A1)
-            </div>
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] px-3 text-xs font-medium text-white hover:bg-white/[0.06] disabled:opacity-50"
-            >
-              <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
-              <span>パラメータを再取得</span>
-            </button>
-          </div>
-
           {/* Optional GAS Proxy URL */}
           <form onSubmit={handleSaveGas} className="space-y-2 border-t border-white/[0.07] pt-4">
             <label htmlFor="gas-proxy-input" className="block text-xs font-semibold text-[#D4D4D8]">
-              GASプロキシURL（任意・Educationフォールバック用）
+              GASプロキシURL（任意・検索/メタデータ用）
             </label>
             <div className="flex gap-2">
               <input

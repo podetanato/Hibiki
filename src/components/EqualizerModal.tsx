@@ -343,7 +343,7 @@ export function EqualizerModal({ open, settings, isLiveAudioActive, onClose, onC
         <p className="mt-3 text-[11px] leading-relaxed text-[#A1A1AA]">
           {isLiveAudioActive
             ? '再生中の音楽ストリームに5バンドWeb Audio EQがリアルタイムで直接適用されています。スライダー操作で即座に音質が変化します。'
-            : '現在は外部YouTube埋め込み再生中のため、テスト音にのみEQが適用されます。「楽曲」モード、144pモード、または「Direct」エンジンを選ぶと再生中の楽曲に直接EQが反映されます。'}
+            : '楽曲を再生すると、5バンドWeb Audio EQがダイレクト音声ストリームにリアルタイムで直接適用されます。再生前でも「テスト音で試聴」から効果を確認できます。'}
         </p>
       </div>
     </div>

@@ -1,12 +1,11 @@
 import { Compass, Heart, Home, Keyboard, Library, Plus, Search, Disc3, Sliders, SlidersHorizontal } from 'lucide-react';
-import type { EmbedMode, Playlist, ViewId } from '../types/music';
+import type { Playlist, ViewId } from '../types/music';
 
 interface SidebarProps {
   activeView: ViewId;
   activePlaylistId: string | null;
   playlists: Playlist[];
   likedCount: number;
-  embedMode: EmbedMode;
   eqEnabled: boolean;
   onNavigate: (view: ViewId) => void;
   onOpenPlaylist: (playlistId: string) => void;
@@ -29,7 +28,6 @@ export function Sidebar({
   activePlaylistId,
   playlists,
   likedCount,
-  embedMode,
   eqEnabled,
   onNavigate,
   onOpenPlaylist,
@@ -164,13 +162,7 @@ export function Sidebar({
           <SlidersHorizontal size={15} />
           <span>再生設定</span>
           <span className="ml-auto font-mono text-[11px] text-[#71717A]">
-            {embedMode === 'direct'
-              ? 'Direct'
-              : embedMode === 'education'
-                ? 'Edu'
-                : embedMode === 'nocookie'
-                  ? 'NoCookie'
-                  : 'YT'}
+            Direct
           </span>
         </button>
         <button

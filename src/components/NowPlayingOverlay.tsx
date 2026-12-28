@@ -18,7 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { EmbedMode, LyricsLine, NowPlayingTab, RepeatMode, Track } from '../types/music';
+import type { LyricsLine, NowPlayingTab, RepeatMode, Track } from '../types/music';
 import { findActiveLyricIndex, formatDuration } from '../utils/musicUtils';
 import { ArtworkImage } from './ArtworkImage';
 
@@ -31,7 +31,6 @@ interface NowPlayingOverlayProps {
   isLiked: boolean;
   currentTimeSec: number;
   durationSec: number;
-  embedMode: EmbedMode;
   shuffle: boolean;
   repeatMode: RepeatMode;
   autoPlayNext: boolean;
@@ -47,7 +46,6 @@ interface NowPlayingOverlayProps {
   playerError: string | null;
   onClose: () => void;
   onTabChange: (tab: NowPlayingTab) => void;
-  onEmbedModeChange: (mode: EmbedMode) => void;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -86,7 +84,6 @@ export function NowPlayingOverlay({
   isLiked,
   currentTimeSec,
   durationSec,
-  embedMode,
   shuffle,
   repeatMode,
   autoPlayNext,
@@ -102,7 +99,6 @@ export function NowPlayingOverlay({
   playerError,
   onClose,
   onTabChange,
-  onEmbedModeChange,
   onTogglePlay,
   onPrev,
   onNext,
@@ -164,18 +160,6 @@ export function NowPlayingOverlay({
         </div>
 
         <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-          <select
-            aria-label="再生エンジン"
-            value={embedMode}
-            onChange={(e) => onEmbedModeChange(e.target.value as EmbedMode)}
-            className="h-8 max-w-[104px] truncate rounded-md border border-white/[0.12] bg-[#16161B] px-1.5 text-xs text-white focus:border-white/[0.28] focus:outline-none sm:max-w-none sm:px-2"
-          >
-            <option value="direct">Direct (EQ・144p)</option>
-            <option value="education">Education</option>
-            <option value="nocookie">No-Cookie</option>
-            <option value="youtube">通常</option>
-          </select>
-
           <a
             href={ytWatchUrl}
             target="_blank"
@@ -211,31 +195,13 @@ export function NowPlayingOverlay({
               >
                 <span className="min-w-0 flex-1">{playerError}</span>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {embedMode !== 'education' && (
-                    <button
-                      type="button"
-                      onClick={() => onEmbedModeChange('education')}
-                      className="whitespace-nowrap rounded border border-white/[0.15] bg-white/[0.08] px-2.5 py-1 text-xs font-medium text-white hover:bg-white/[0.14]"
-                    >
-                      Educationで試す
-                    </button>
-                  )}
-                  {embedMode !== 'nocookie' && (
-                    <button
-                      type="button"
-                      onClick={() => onEmbedModeChange('nocookie')}
-                      className="whitespace-nowrap rounded border border-white/[0.15] bg-white/[0.08] px-2.5 py-1 text-xs font-medium text-white hover:bg-white/[0.14]"
-                    >
-                      No-Cookieで試す
-                    </button>
-                  )}
                   <a
                     href={ytWatchUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="whitespace-nowrap font-medium text-[#F25F5F] hover:underline"
                   >
-                    開く
+                    YouTubeで開く
                   </a>
                 </div>
               </div>
@@ -379,15 +345,15 @@ export function NowPlayingOverlay({
                   type="button"
                   onClick={onToggleLowQuality}
                   aria-pressed={lowQualityMode}
-                  aria-label="強制最低画質モード切替"
-                  title="強制最低画質モード (144p)"
+                  aria-label="省通信モード切替"
+                  title="省通信モード (48kbps AAC)"
                   className={`h-8 whitespace-nowrap rounded-md border px-2 font-mono text-[11px] font-medium transition-colors ${
                     lowQualityMode
                       ? 'border-[#E83B3B]/70 bg-[#E83B3B]/20 text-white'
                       : 'border-white/[0.1] bg-[#16161B] text-[#A1A1AA] hover:text-white'
                   }`}
                 >
-                  144p
+                  48k
                 </button>
                 <button
                   type="button"

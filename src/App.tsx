@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CURATED_PLAYLISTS, CURATED_TRACKS } from './data/catalog';
 import { useLocalStorage } from './hooks/useLocalStorage';
-import { fetchEducationParameterText, useYouTubePlayer } from './hooks/useYouTubePlayer';
+import { useYouTubePlayer } from './hooks/useYouTubePlayer';
 import {
   AddToPlaylistModal,
   CreatePlaylistModal,
@@ -17,7 +17,6 @@ import { TopBar } from './components/TopBar';
 import { ExploreView, HomeView, LibraryView, PlaylistDetailView, SearchView } from './components/Views';
 import { useBackgroundMediaSession } from './hooks/useBackgroundMediaSession';
 import type {
-  EmbedMode,
   EqSettings,
   LibraryTab,
   LyricsLine,
@@ -60,11 +59,9 @@ export default function App() {
   const [volume, setVolume] = useLocalStorage<number>('hibiki_volume', 80);
   const [shuffle, setShuffle] = useLocalStorage<boolean>('hibiki_shuffle', false);
   const [repeatMode, setRepeatMode] = useLocalStorage<RepeatMode>('hibiki_repeat', 'off');
-  const [embedMode, setEmbedMode] = useLocalStorage<EmbedMode>('hibiki_embed_mode', 'education');
   const [gasProxyUrl, setGasProxyUrl] = useLocalStorage<string>('hibiki_gas_proxy', '');
   const [autoPlayNext, setAutoPlayNext] = useLocalStorage<boolean>('hibiki_autoplay_next', true);
   const [lowQualityMode, setLowQualityMode] = useLocalStorage<boolean>('hibiki_low_quality', false);
-  const [preventEduFullscreen, setPreventEduFullscreen] = useLocalStorage<boolean>('hibiki_prevent_edu_fs', true);
   const [backgroundPlay, setBackgroundPlay] = useLocalStorage<boolean>('hibiki_background_play', true);
   const [musicOnlySearch, setMusicOnlySearch] = useLocalStorage<boolean>('hibiki_music_only_search', true);
   const [eqSettings, setEqSettings] = useLocalStorage<EqSettings>('hibiki_eq_settings', DEFAULT_EQ_SETTINGS);
@@ -117,9 +114,8 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Refs for persistent YouTube player & search
+  // Ref for search focus
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const ytContainerRef = useRef<HTMLDivElement | null>(null);
 
   const allPlaylists = useMemo(() => [...userPlaylists, ...CURATED_PLAYLISTS], [userPlaylists]);
 
@@ -176,14 +172,10 @@ export default function App() {
   const endedRef = useRef<() => void>(() => {});
 
   const ytPlayer = useYouTubePlayer({
-    containerRef: ytContainerRef,
     videoId: currentTrack?.videoId || null,
     trackDurationSec: currentTrack?.durationSec || durationSec || 0,
     isLive: currentTrack?.isLive,
-    embedMode,
-    gasProxyUrl,
     lowQualityMode,
-    preventEduFullscreen,
     volume,
     muted,
     playbackRate,
@@ -196,32 +188,6 @@ export default function App() {
     },
     onErrorMessage: (msg) => setPlayerError(msg),
   });
-
-  // Keep persistent YouTube iframe hidden in viewport for cross-origin audio playback
-  useEffect(() => {
-    const el = ytContainerRef.current;
-    if (!el) return;
-
-    el.style.position = 'fixed';
-    if (currentTrack && !ytPlayer.isDirectAudioActive) {
-      // Keep active iframe players inside the viewport at real dimensions behind the opaque shell
-      // so browser autoplay and IntersectionObserver do not suspend audio/fallback playback.
-      el.style.left = '0px';
-      el.style.top = '0px';
-      el.style.width = '320px';
-      el.style.height = '180px';
-      el.style.opacity = '0.01';
-    } else {
-      el.style.left = '-9999px';
-      el.style.top = '0px';
-      el.style.width = '1px';
-      el.style.height = '1px';
-      el.style.opacity = '0';
-    }
-    el.style.pointerEvents = 'none';
-    el.style.zIndex = '-1';
-    el.style.borderRadius = '0px';
-  }, [currentTrack, ytPlayer.isDirectAudioActive]);
 
   // Sleep Timer
   useEffect(() => {
@@ -483,36 +449,6 @@ export default function App() {
   const handleCycleRepeat = useCallback(() => {
     setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
   }, [setRepeatMode]);
-
-  const handleEmbedModeChange = useCallback(
-    (mode: EmbedMode) => {
-      setEmbedMode(mode);
-      setPlayerError(null);
-      const label =
-        mode === 'direct'
-          ? 'Hibiki Direct'
-          : mode === 'education'
-            ? 'YouTube Education'
-            : mode === 'nocookie'
-              ? 'YouTube No-Cookie'
-              : '通常埋め込み';
-      showToast(`再生エンジンを ${label} に切り替えました`);
-    },
-    [setEmbedMode, showToast]
-  );
-
-  const handleRefreshEducationParams = useCallback(async () => {
-    try {
-      await fetchEducationParameterText(true);
-      showToast('Educationパラメータを更新しました');
-      return { ok: true, message: 'Spreadsheet A1パラメータを再取得しました。' };
-    } catch (err) {
-      return {
-        ok: false,
-        message: err instanceof Error ? err.message : 'パラメータの再取得に失敗しました。',
-      };
-    }
-  }, [showToast]);
 
   // Playlist Actions
   const handlePlayPlaylist = useCallback(
@@ -905,8 +841,6 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#0A0A0B] text-[#F4F4F5]">
-      {/* Persistent Single YouTube IFrame Mount */}
-      <div ref={ytContainerRef} aria-hidden="true" />
 
       {/* Left Sidebar (Desktop) */}
       <Sidebar
@@ -932,7 +866,6 @@ export default function App() {
           setPlaylistTargetTrack(null);
           setCreatePlaylistOpen(true);
         }}
-        embedMode={embedMode}
         eqEnabled={eqSettings.enabled}
         onOpenEqualizer={() => setEqualizerOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -1132,7 +1065,6 @@ export default function App() {
         muted={muted}
         shuffle={shuffle}
         repeatMode={repeatMode}
-        embedMode={embedMode}
         eqEnabled={eqSettings.enabled}
         isLiked={currentTrack ? likedIds.includes(currentTrack.id) : false}
         nowPlayingOpen={nowPlayingOpen}
@@ -1150,7 +1082,6 @@ export default function App() {
         onCycleRepeat={handleCycleRepeat}
         onToggleLike={handleToggleLike}
         onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
-        onEmbedModeChange={handleEmbedModeChange}
         onOpenEqualizer={() => setEqualizerOpen(true)}
         onOpenNowPlaying={(tab) => {
           if (tab) setNowPlayingTab(tab);
@@ -1177,7 +1108,6 @@ export default function App() {
         isLiked={currentTrack ? likedIds.includes(currentTrack.id) : false}
         currentTimeSec={currentTimeSec}
         durationSec={durationSec}
-        embedMode={embedMode}
         shuffle={shuffle}
         repeatMode={repeatMode}
         autoPlayNext={autoPlayNext}
@@ -1193,7 +1123,6 @@ export default function App() {
         playerError={playerError}
         onClose={() => setNowPlayingOpen(false)}
         onTabChange={setNowPlayingTab}
-        onEmbedModeChange={handleEmbedModeChange}
         onTogglePlay={handleTogglePlay}
         onPrev={handlePrev}
         onNext={handleNext}
@@ -1211,7 +1140,7 @@ export default function App() {
         onToggleLowQuality={() => {
           setLowQualityMode((prev) => {
             const next = !prev;
-            showToast(next ? '強制最低画質モード (144p) をオンにしました' : '強制最低画質モードをオフにしました');
+            showToast(next ? '省通信モード (48kbps AAC) をオンにしました' : '標準音質 (128kbps AAC) に戻しました');
             return next;
           });
         }}
@@ -1268,24 +1197,19 @@ export default function App() {
 
       <PlaybackSettingsModal
         open={settingsOpen}
-        embedMode={embedMode}
         gasProxyUrl={gasProxyUrl}
         autoPlayNext={autoPlayNext}
         lowQualityMode={lowQualityMode}
-        preventEduFullscreen={preventEduFullscreen}
         backgroundPlay={backgroundPlay}
         musicOnlySearch={musicOnlySearch}
         eqEnabled={eqSettings.enabled}
         onClose={() => setSettingsOpen(false)}
-        onEmbedModeChange={handleEmbedModeChange}
         onGasProxyUrlChange={setGasProxyUrl}
         onAutoPlayNextChange={setAutoPlayNext}
         onLowQualityModeChange={setLowQualityMode}
-        onPreventEduFullscreenChange={setPreventEduFullscreen}
         onBackgroundPlayChange={setBackgroundPlay}
         onMusicOnlySearchChange={setMusicOnlySearch}
         onOpenEqualizer={() => setEqualizerOpen(true)}
-        onRefreshEducationParams={handleRefreshEducationParams}
       />
 
       <EqualizerModal
