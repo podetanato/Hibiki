@@ -55,6 +55,27 @@ export function hasActiveEqAdjustment(settings: EqSettings): boolean {
 }
 
 /**
+ * Normalizes possibly stale or partial EQ settings from localStorage.
+ */
+export function normalizeEqSettings(raw: Partial<EqSettings> | null | undefined): EqSettings {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_EQ_SETTINGS, bands: [...DEFAULT_EQ_SETTINGS.bands] as [number, number, number, number, number] };
+  }
+  const enabled = typeof raw.enabled === 'boolean' ? raw.enabled : true;
+  const presetId = typeof raw.presetId === 'string' && raw.presetId.trim() ? raw.presetId : 'custom';
+  const preampDb = clampEqDb(Number(raw.preampDb ?? 0));
+  const rawBands = Array.isArray(raw.bands) ? raw.bands : [];
+  const bands = [0, 1, 2, 3, 4].map((idx) => clampEqDb(Number(rawBands[idx] ?? 0))) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  return { enabled, presetId, preampDb, bands };
+}
+
+/**
  * Computes summed frequency response (in dB) for a 5-band graphic EQ at given Hz points.
  */
 export function computeEqCurveDb(settings: EqSettings, frequencies: number[]): number[] {

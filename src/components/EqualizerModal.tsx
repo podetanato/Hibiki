@@ -9,10 +9,14 @@ import {
   EQ_PRESETS,
 } from '../utils/equalizer';
 
+import type { LiveEqContextStatus } from '../utils/webAudioEq';
+
 interface EqualizerModalProps {
   open: boolean;
   settings: EqSettings;
   isLiveAudioActive: boolean;
+  eqRuntimeState?: LiveEqContextStatus;
+  onResumeEq?: () => void;
   onClose: () => void;
   onChange: (next: EqSettings) => void;
 }
@@ -21,7 +25,15 @@ const CURVE_FREQS = [
   24, 32, 45, 60, 85, 120, 170, 230, 340, 500, 700, 910, 1300, 1900, 2700, 3600, 5200, 7500, 10500, 14000, 18500,
 ];
 
-export function EqualizerModal({ open, settings, isLiveAudioActive, onClose, onChange }: EqualizerModalProps) {
+export function EqualizerModal({
+  open,
+  settings,
+  isLiveAudioActive,
+  eqRuntimeState = 'uninitialized',
+  onResumeEq,
+  onClose,
+  onChange,
+}: EqualizerModalProps) {
   const [auditioning, setAuditioning] = useState(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const filterNodesRef = useRef<BiquadFilterNode[]>([]);
@@ -61,7 +73,7 @@ export function EqualizerModal({ open, settings, isLiveAudioActive, onClose, onC
   useEffect(() => {
     if (!audioCtxRef.current || !preampNodeRef.current) return;
     const now = audioCtxRef.current.currentTime;
-    const preampGain = settings.enabled ? Math.pow(10, settings.preampDb / 20) : 1;
+    const preampGain = settings.enabled ? Math.pow(10, clampEqDb(settings.preampDb) / 20) : 1;
     preampNodeRef.current.gain.setTargetAtTime(preampGain, now, 0.02);
 
     filterNodesRef.current.forEach((node, idx) => {
@@ -82,8 +94,11 @@ export function EqualizerModal({ open, settings, isLiveAudioActive, onClose, onC
     if (!AudioCtx) return;
 
     const ctx = new AudioCtx();
+    if ((ctx.state as string) !== 'running') {
+      ctx.resume().catch(() => {});
+    }
     const preamp = ctx.createGain();
-    preamp.gain.value = settings.enabled ? Math.pow(10, settings.preampDb / 20) : 1;
+    preamp.gain.value = settings.enabled ? Math.pow(10, clampEqDb(settings.preampDb) / 20) : 1;
 
     const master = ctx.createGain();
     master.gain.value = 0.08;
@@ -222,6 +237,12 @@ export function EqualizerModal({ open, settings, isLiveAudioActive, onClose, onC
             <select
               id="eq-preset-select"
               value={settings.presetId}
+              onPointerDown={() => {
+                if (isLiveAudioActive) onResumeEq?.();
+              }}
+              onTouchStart={() => {
+                if (isLiveAudioActive) onResumeEq?.();
+              }}
               onChange={(e) => handlePresetChange(e.target.value)}
               className="h-8 rounded-md border border-white/[0.12] bg-[#0D0D10] px-2.5 text-xs text-white focus:border-white/[0.28] focus:outline-none"
             >
@@ -309,7 +330,7 @@ export function EqualizerModal({ open, settings, isLiveAudioActive, onClose, onC
                   })
                 }
                 aria-label="プリアンプゲイン"
-                className="studio-slider h-1.5 w-28 -rotate-90 cursor-pointer"
+                className="studio-slider h-8 w-28 -rotate-90 cursor-pointer touch-none"
               />
             </div>
             <span className="text-[11px] font-medium text-[#8E8E98]">Preamp</span>
@@ -331,7 +352,7 @@ export function EqualizerModal({ open, settings, isLiveAudioActive, onClose, onC
                     value={val}
                     onChange={(e) => handleBandChange(idx, Number(e.target.value))}
                     aria-label={`${band.label} バンド`}
-                    className="studio-slider h-1.5 w-28 -rotate-90 cursor-pointer"
+                    className="studio-slider h-8 w-28 -rotate-90 cursor-pointer touch-none"
                   />
                 </div>
                 <span className="font-mono text-[11px] text-[#A1A1AA]">{band.label}</span>
@@ -340,10 +361,27 @@ export function EqualizerModal({ open, settings, isLiveAudioActive, onClose, onC
           })}
         </div>
 
+        {(eqRuntimeState === 'suspended' || eqRuntimeState === 'interrupted') && isLiveAudioActive && onResumeEq && (
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#E83B3B]/40 bg-[#E83B3B]/10 px-3 py-2">
+            <span className="text-[11px] text-white">
+              ブラウザの制限でイコライザが一時停止しています。
+            </span>
+            <button
+              type="button"
+              onClick={onResumeEq}
+              className="shrink-0 rounded-md bg-[#E83B3B] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#F24C4C]"
+            >
+              有効化
+            </button>
+          </div>
+        )}
+
         <p className="mt-3 text-[11px] leading-relaxed text-[#A1A1AA]">
-          {isLiveAudioActive
-            ? '再生中の音楽ストリームに5バンドWeb Audio EQがリアルタイムで直接適用されています。スライダー操作で即座に音質が変化します。'
-            : '楽曲を再生すると、5バンドWeb Audio EQがダイレクト音声ストリームにリアルタイムで直接適用されます。再生前でも「テスト音で試聴」から効果を確認できます。'}
+          {eqRuntimeState === 'unavailable'
+            ? 'このブラウザ環境では再生ストリームへのリアルタイムEQ接続を利用できませんでした。「テスト音で試聴」では特性を確認できます。'
+            : isLiveAudioActive
+              ? '再生中の音楽ストリームに5バンドWeb Audio EQがリアルタイムで直接適用されています。スライダー操作で即座に音質が変化します。'
+              : '楽曲を再生すると、5バンドWeb Audio EQがダイレクト音声ストリームにリアルタイムで直接適用されます。再生前でも「テスト音で試聴」から効果を確認できます。'}
         </p>
       </div>
     </div>

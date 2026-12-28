@@ -31,6 +31,7 @@ import {
   DEFAULT_EQ_SETTINGS,
   EQ_PRESETS,
   hasActiveEqAdjustment,
+  normalizeEqSettings,
 } from './equalizer';
 import type { Playlist, Track } from '../types/music';
 
@@ -310,6 +311,24 @@ test('hasActiveEqAdjustment detects non-flat EQ settings accurately', () => {
   assert.equal(
     hasActiveEqAdjustment({ enabled: true, presetId: 'custom', preampDb: 1.5, bands: [0, 0, 0, 0, 0] }),
     true
+  );
+});
+
+test('normalizeEqSettings guards against corrupt or partial localStorage values', () => {
+  assert.deepEqual(normalizeEqSettings(null), DEFAULT_EQ_SETTINGS);
+  assert.deepEqual(
+    normalizeEqSettings({
+      enabled: undefined,
+      presetId: '',
+      preampDb: 99,
+      bands: [Number.NaN, -30, 3.3] as unknown as [number, number, number, number, number],
+    }),
+    {
+      enabled: true,
+      presetId: 'custom',
+      preampDb: 12,
+      bands: [0, -12, 3.5, 0, 0],
+    }
   );
 });
 

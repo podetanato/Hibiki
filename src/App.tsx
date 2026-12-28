@@ -27,7 +27,7 @@ import type {
   Track,
   ViewId,
 } from './types/music';
-import { DEFAULT_EQ_SETTINGS } from './utils/equalizer';
+import { DEFAULT_EQ_SETTINGS, normalizeEqSettings } from './utils/equalizer';
 import {
   buildLibraryBackup,
   extractYouTubeVideoId,
@@ -65,7 +65,8 @@ export default function App() {
   const [lowQualityMode, setLowQualityMode] = useLocalStorage<boolean>('hibiki_low_quality', false);
   const [backgroundPlay, setBackgroundPlay] = useLocalStorage<boolean>('hibiki_background_play', true);
   const [musicOnlySearch, setMusicOnlySearch] = useLocalStorage<boolean>('hibiki_music_only_search', true);
-  const [eqSettings, setEqSettings] = useLocalStorage<EqSettings>('hibiki_eq_settings', DEFAULT_EQ_SETTINGS);
+  const [rawEqSettings, setEqSettings] = useLocalStorage<EqSettings>('hibiki_eq_settings', DEFAULT_EQ_SETTINGS);
+  const eqSettings = useMemo(() => normalizeEqSettings(rawEqSettings), [rawEqSettings]);
 
   // Live Playback State
   const [queue, setQueue] = useState<Track[]>(CURATED_PLAYLISTS[0].trackIds
@@ -1251,8 +1252,13 @@ export default function App() {
         open={equalizerOpen}
         settings={eqSettings}
         isLiveAudioActive={ytPlayer.isDirectAudioActive}
+        eqRuntimeState={ytPlayer.eqRuntimeState}
+        onResumeEq={ytPlayer.resumeEq}
         onClose={() => setEqualizerOpen(false)}
-        onChange={setEqSettings}
+        onChange={(next) => {
+          setEqSettings(next);
+          ytPlayer.applyEqSettings(next);
+        }}
       />
 
       {/* Subtle Toast Notification */}

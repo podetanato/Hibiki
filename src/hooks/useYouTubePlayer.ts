@@ -6,7 +6,9 @@ import {
   getLiveEqState,
   resumeLiveEqContext,
   setLiveEqPlayingIntent,
+  subscribeLiveEqStatus,
   updateLiveEqSettings,
+  type LiveEqContextStatus,
 } from '../utils/webAudioEq';
 import { prefetchStream } from '../utils/streamPrefetch';
 import {
@@ -67,6 +69,7 @@ export function useYouTubePlayer({
   const [buffering, setBuffering] = useState(false);
   const [isDirectAudioActive, setIsDirectAudioActive] = useState(false);
   const [bufferedRanges, setBufferedRanges] = useState<BufferedRange[]>([]);
+  const [eqRuntimeState, setEqRuntimeState] = useState<LiveEqContextStatus>(() => getLiveEqState().contextState);
 
   const requestSeqRef = useRef(0);
   const loadedVideoRef = useRef<string | null>(null);
@@ -107,6 +110,7 @@ export function useYouTubePlayer({
   useEffect(() => {
     const audio = document.createElement('audio');
     audio.id = 'hibiki-audio-player';
+    audio.crossOrigin = 'anonymous';
     audio.setAttribute('playsinline', 'true');
     audio.setAttribute('webkit-playsinline', 'true');
     audio.preload = 'metadata';
@@ -279,11 +283,44 @@ export function useYouTubePlayer({
     };
   }, []);
 
+  // Subscribe to live Web Audio EQ AudioContext state (running / suspended / interrupted / unavailable)
+  useEffect(() => {
+    return subscribeLiveEqStatus((status) => {
+      setEqRuntimeState(status);
+    });
+  }, []);
+
+  // Automatically unlock a suspended/interrupted AudioContext on the next user gesture while playing
+  useEffect(() => {
+    const unlockOnGesture = () => {
+      const audio = audioElRef.current;
+      if (!audio || audio.paused) return;
+      const eqState = getLiveEqState();
+      if (eqState.attached && (eqState.contextState === 'suspended' || eqState.contextState === 'interrupted')) {
+        setLiveEqPlayingIntent(true);
+        void resumeLiveEqContext();
+      }
+    };
+    window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
+    window.addEventListener('touchend', unlockOnGesture, { passive: true });
+    window.addEventListener('keydown', unlockOnGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('touchend', unlockOnGesture);
+      window.removeEventListener('keydown', unlockOnGesture);
+    };
+  }, []);
+
   // Sync live Web Audio 5-band EQ settings
   useEffect(() => {
     const audio = audioElRef.current;
-    if (audio && isDirectAudioActive && hasActiveEqAdjustment(eqSettings)) {
-      ensureLiveEqGraph(audio, eqSettings);
+    const isPlayingNow = Boolean(audio && !audio.paused);
+    if (audio && isDirectAudioActive && (hasActiveEqAdjustment(eqSettings) || getLiveEqState().attached)) {
+      ensureLiveEqGraph(audio, eqSettings, isPlayingNow || shouldAutoPlayRef.current);
+      if (isPlayingNow || shouldAutoPlayRef.current) {
+        setLiveEqPlayingIntent(true);
+        void resumeLiveEqContext();
+      }
     }
     updateLiveEqSettings(eqSettings);
   }, [eqSettings, isDirectAudioActive]);
@@ -363,7 +400,7 @@ export function useYouTubePlayer({
       activeAudioKindRef.current = desiredKind;
 
       if (hasActiveEqAdjustment(eqSettingsRef.current) || getLiveEqState().attached) {
-        ensureLiveEqGraph(audio, eqSettingsRef.current);
+        ensureLiveEqGraph(audio, eqSettingsRef.current, autoPlay);
       }
 
       const startNativeFallback = (seekTarget: number) => {
@@ -564,6 +601,30 @@ export function useYouTubePlayer({
     onTimeUpdateRef.current(target, audioDur || 0);
   }, []);
 
+  const applyEqSettings = useCallback((nextSettings: EqSettings) => {
+    eqSettingsRef.current = nextSettings;
+    const audio = audioElRef.current;
+    if (audio && (hasActiveEqAdjustment(nextSettings) || getLiveEqState().attached)) {
+      const wantActive = !audio.paused || shouldAutoPlayRef.current;
+      ensureLiveEqGraph(audio, nextSettings, wantActive);
+      if (wantActive) {
+        setLiveEqPlayingIntent(true);
+        void resumeLiveEqContext();
+      }
+    } else {
+      updateLiveEqSettings(nextSettings);
+    }
+  }, []);
+
+  const resumeEq = useCallback(() => {
+    const audio = audioElRef.current;
+    if (audio) {
+      ensureLiveEqGraph(audio, eqSettingsRef.current, true);
+    }
+    setLiveEqPlayingIntent(true);
+    void resumeLiveEqContext();
+  }, []);
+
   const bufferedEndSec =
     bufferedRanges.length > 0 ? bufferedRanges[bufferedRanges.length - 1].end : 0;
 
@@ -572,6 +633,7 @@ export function useYouTubePlayer({
     buffering,
     bufferedRanges,
     bufferedEndSec,
+    eqRuntimeState,
     activeEmbedUrl: null as string | null,
     isDirectAudioActive,
     loadAndPlay,
@@ -579,5 +641,7 @@ export function useYouTubePlayer({
     play,
     pause,
     seekTo,
+    applyEqSettings,
+    resumeEq,
   };
 }

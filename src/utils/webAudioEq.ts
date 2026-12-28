@@ -1,5 +1,7 @@
 import type { EqSettings } from '../types/music';
-import { clampEqDb, EQ_BANDS } from './equalizer';
+import { clampEqDb, EQ_BANDS, normalizeEqSettings } from './equalizer';
+
+export type LiveEqContextStatus = 'uninitialized' | 'running' | 'suspended' | 'interrupted' | 'closed' | 'unavailable';
 
 interface LiveEqGraph {
   ctx: AudioContext;
@@ -11,7 +13,12 @@ interface LiveEqGraph {
 }
 
 let activeGraph: LiveEqGraph | null = null;
-const createdSources = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>();
+let attachFailed = false;
+const boundSources = new WeakMap<
+  HTMLAudioElement,
+  { ctx: AudioContext; source: MediaElementAudioSourceNode }
+>();
+const statusListeners = new Set<(status: LiveEqContextStatus) => void>();
 
 function getAudioContextConstructor(): typeof AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -22,30 +29,109 @@ function getAudioContextConstructor(): typeof AudioContext | null {
   );
 }
 
-export function applySettingsToGraph(graph: LiveEqGraph, settings: EqSettings): void {
-  const now = graph.ctx.currentTime;
+function getContextStatus(ctx: AudioContext): LiveEqContextStatus {
+  const s = ctx.state as string;
+  if (s === 'running') return 'running';
+  if (s === 'interrupted') return 'interrupted';
+  if (s === 'closed') return 'closed';
+  return 'suspended';
+}
+
+function notifyStatusListeners(): void {
+  const next = getLiveEqState().contextState;
+  for (const listener of statusListeners) {
+    try {
+      listener(next);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+export function subscribeLiveEqStatus(listener: (status: LiveEqContextStatus) => void): () => void {
+  statusListeners.add(listener);
+  listener(getLiveEqState().contextState);
+  return () => {
+    statusListeners.delete(listener);
+  };
+}
+
+function isResumableState(ctx: AudioContext): boolean {
+  const s = ctx.state as string;
+  // iOS Safari transitions backgrounded AudioContexts to "interrupted" instead of "suspended"
+  return s === 'suspended' || s === 'interrupted';
+}
+
+function setParamSmoothly(ctx: AudioContext, param: AudioParam, target: number): void {
+  const now = ctx.currentTime;
+  try {
+    param.cancelScheduledValues(now);
+    if (ctx.state === 'running') {
+      param.setTargetAtTime(target, now, 0.015);
+    } else {
+      // While suspended/interrupted currentTime is frozen at 0, so write value directly
+      param.value = target;
+    }
+  } catch {
+    param.value = target;
+  }
+}
+
+export function applySettingsToGraph(graph: LiveEqGraph, rawSettings: EqSettings): void {
+  const settings = normalizeEqSettings(rawSettings);
   const preampGain = settings.enabled ? Math.pow(10, clampEqDb(settings.preampDb) / 20) : 1;
-  graph.preamp.gain.setTargetAtTime(preampGain, now, 0.015);
+  setParamSmoothly(graph.ctx, graph.preamp.gain, preampGain);
 
   graph.filters.forEach((filter, idx) => {
     const db = settings.enabled ? clampEqDb(settings.bands[idx] ?? 0) : 0;
-    filter.gain.setTargetAtTime(db, now, 0.015);
+    setParamSmoothly(graph.ctx, filter.gain, db);
   });
 }
 
-export function ensureLiveEqGraph(audioEl: HTMLAudioElement, settings: EqSettings): AudioContext | null {
-  const AudioCtx = getAudioContextConstructor();
-  if (!AudioCtx) return null;
+function createAudioContextSafe(AudioCtx: typeof AudioContext): AudioContext {
+  try {
+    return new AudioCtx({ latencyHint: 'playback' });
+  } catch {
+    return new AudioCtx();
+  }
+}
 
-  if (activeGraph && activeGraph.audioEl === audioEl) {
+export function ensureLiveEqGraph(
+  audioEl: HTMLAudioElement,
+  rawSettings: EqSettings,
+  attemptResume = false
+): AudioContext | null {
+  const settings = normalizeEqSettings(rawSettings);
+  const AudioCtx = getAudioContextConstructor();
+  if (!AudioCtx) {
+    attachFailed = true;
+    notifyStatusListeners();
+    return null;
+  }
+
+  if (activeGraph && activeGraph.audioEl === audioEl && activeGraph.ctx.state !== 'closed') {
     applySettingsToGraph(activeGraph, settings);
+    if (attemptResume && isResumableState(activeGraph.ctx)) {
+      activeGraph.ctx.resume().catch(() => {}).finally(notifyStatusListeners);
+    }
     return activeGraph.ctx;
   }
 
-  // Tear down stale graph bound to an old unmounted <audio>
+  // Note: Per Web Audio spec, an HTMLMediaElement can only be bound to ONE MediaElementAudioSourceNode
+  // in its entire lifetime. Reuse only when its AudioContext matches and is not closed.
+  const previousBound = boundSources.get(audioEl);
+  if (previousBound && previousBound.ctx.state === 'closed') {
+    attachFailed = true;
+    notifyStatusListeners();
+    return null;
+  }
+
+  // Only tear down an old graph when switching to a different <audio> element
   if (activeGraph && activeGraph.audioEl !== audioEl) {
     try {
-      activeGraph.ctx.close().catch(() => {});
+      activeGraph.keepAliveWhilePlaying = false;
+      activeGraph.ctx.onstatechange = null;
+      activeGraph.ctx.suspend().catch(() => {});
     } catch {
       // ignore
     }
@@ -53,9 +139,9 @@ export function ensureLiveEqGraph(audioEl: HTMLAudioElement, settings: EqSetting
   }
 
   try {
-    const ctx = new AudioCtx({ latencyHint: 'playback' });
-    const source = createdSources.get(audioEl) || ctx.createMediaElementSource(audioEl);
-    createdSources.set(audioEl, source);
+    const ctx = previousBound ? previousBound.ctx : createAudioContextSafe(AudioCtx);
+    const source = previousBound ? previousBound.source : ctx.createMediaElementSource(audioEl);
+    boundSources.set(audioEl, { ctx, source });
 
     const preamp = ctx.createGain();
     const filters = EQ_BANDS.map((band) => {
@@ -79,19 +165,29 @@ export function ensureLiveEqGraph(audioEl: HTMLAudioElement, settings: EqSetting
       source,
       preamp,
       filters,
-      keepAliveWhilePlaying: true,
+      keepAliveWhilePlaying: !audioEl.paused,
     };
 
     ctx.onstatechange = () => {
-      if (graph.keepAliveWhilePlaying && !audioEl.paused && ctx.state === 'suspended') {
+      notifyStatusListeners();
+      if (graph.keepAliveWhilePlaying && !audioEl.paused && isResumableState(ctx)) {
         ctx.resume().catch(() => {});
       }
     };
 
+    attachFailed = false;
     applySettingsToGraph(graph, settings);
     activeGraph = graph;
+
+    if (attemptResume && isResumableState(ctx)) {
+      ctx.resume().catch(() => {}).finally(notifyStatusListeners);
+    } else {
+      notifyStatusListeners();
+    }
     return ctx;
   } catch {
+    attachFailed = true;
+    notifyStatusListeners();
     return null;
   }
 }
@@ -104,18 +200,20 @@ export function updateLiveEqSettings(settings: EqSettings): void {
 export function setLiveEqPlayingIntent(playing: boolean): void {
   if (!activeGraph) return;
   activeGraph.keepAliveWhilePlaying = playing;
-  if (playing && activeGraph.ctx.state === 'suspended') {
-    activeGraph.ctx.resume().catch(() => {});
+  if (playing && isResumableState(activeGraph.ctx)) {
+    activeGraph.ctx.resume().catch(() => {}).finally(notifyStatusListeners);
   }
 }
 
 export async function resumeLiveEqContext(): Promise<AudioContextState | null> {
   if (!activeGraph) return null;
-  if (activeGraph.ctx.state === 'suspended') {
+  if (isResumableState(activeGraph.ctx)) {
     try {
       await activeGraph.ctx.resume();
     } catch {
       // Autoplay gesture policy before interaction
+    } finally {
+      notifyStatusListeners();
     }
   }
   return activeGraph.ctx.state;
@@ -123,10 +221,13 @@ export async function resumeLiveEqContext(): Promise<AudioContextState | null> {
 
 export function getLiveEqState(): {
   attached: boolean;
-  contextState: AudioContextState | 'uninitialized';
+  contextState: LiveEqContextStatus;
 } {
+  if (attachFailed && !activeGraph) {
+    return { attached: false, contextState: 'unavailable' };
+  }
   if (!activeGraph) {
     return { attached: false, contextState: 'uninitialized' };
   }
-  return { attached: true, contextState: activeGraph.ctx.state };
+  return { attached: true, contextState: getContextStatus(activeGraph.ctx) };
 }
