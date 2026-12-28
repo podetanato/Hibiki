@@ -431,7 +431,7 @@ export default function App() {
   useBackgroundMediaSession({
     track: currentTrack,
     isPlaying,
-    isDirectAudioActive: ytPlayer.isDirectAudioActive,
+    isDirectAudioActive: ytPlayer.isDirectAudioActive && !ytPlayer.usesWebAudioEngine,
     currentTimeSec,
     durationSec: currentTrack?.durationSec || durationSec || 0,
     playbackRate,

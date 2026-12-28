@@ -7,8 +7,9 @@ import {
   DEFAULT_EQ_SETTINGS,
   EQ_BANDS,
   EQ_PRESETS,
+  eqDbToFaderPercent,
+  faderPositionToEqDb,
 } from '../utils/equalizer';
-
 import type { LiveEqContextStatus } from '../utils/webAudioEq';
 
 interface EqualizerModalProps {
@@ -19,6 +20,144 @@ interface EqualizerModalProps {
   onResumeEq?: () => void;
   onClose: () => void;
   onChange: (next: EqSettings) => void;
+}
+
+interface VerticalEqFaderProps {
+  label: string;
+  value: number;
+  enabled: boolean;
+  onChange: (nextDb: number) => void;
+  onInteract?: () => void;
+}
+
+function VerticalEqFader({
+  label,
+  value,
+  enabled,
+  onChange,
+  onInteract,
+}: VerticalEqFaderProps) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const activePointerRef = useRef<number | null>(null);
+
+  const pct = eqDbToFaderPercent(value);
+  const fillBottom = Math.min(50, pct);
+  const fillHeight = Math.abs(pct - 50);
+
+  const commitFromClientY = (clientY: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const ratioFromBottom = (rect.bottom - clientY) / rect.height;
+    const nextDb = faderPositionToEqDb(ratioFromBottom);
+    onChange(nextDb);
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-orientation="vertical"
+      aria-valuemin={-12}
+      aria-valuemax={12}
+      aria-valuenow={value}
+      aria-valuetext={`${value > 0 ? `+${value}` : value}dB`}
+      onPointerDown={(e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        onInteract?.();
+        activePointerRef.current = e.pointerId;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if synthetic event lacks pointerId registration
+        }
+        commitFromClientY(e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (activePointerRef.current !== e.pointerId) return;
+        commitFromClientY(e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (activePointerRef.current !== e.pointerId) return;
+        activePointerRef.current = null;
+        try {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // ignore
+        }
+      }}
+      onPointerCancel={() => {
+        activePointerRef.current = null;
+      }}
+      onDoubleClick={() => {
+        onInteract?.();
+        onChange(0);
+      }}
+      onKeyDown={(e) => {
+        let delta: number | null = null;
+        if (e.key === 'ArrowUp' || e.key === 'ArrowRight') delta = 0.5;
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') delta = -0.5;
+        else if (e.key === 'PageUp') delta = 2;
+        else if (e.key === 'PageDown') delta = -2;
+        else if (e.key === 'Home') {
+          e.preventDefault();
+          onInteract?.();
+          onChange(-12);
+          return;
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          onInteract?.();
+          onChange(12);
+          return;
+        }
+        if (delta !== null) {
+          e.preventDefault();
+          onInteract?.();
+          onChange(clampEqDb(value + delta));
+        }
+      }}
+      className="group relative flex h-28 w-full max-w-[44px] cursor-pointer touch-none select-none items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E83B3B]"
+    >
+      {/* Track background */}
+      <div className="pointer-events-none relative h-full w-[3px] rounded-full bg-white/[0.16]">
+        {/* Center 0dB reference tick */}
+        <div
+          aria-hidden="true"
+          className="absolute left-1/2 top-1/2 h-px w-3 -translate-x-1/2 -translate-y-1/2 bg-white/[0.24]"
+        />
+        {/* Active boost/cut fill extending from 0dB center */}
+        {fillHeight > 0.5 && (
+          <div
+            aria-hidden="true"
+            className={`absolute inset-x-0 rounded-full ${
+              enabled ? 'bg-[#E83B3B]' : 'bg-[#71717A]'
+            }`}
+            style={{
+              bottom: `${fillBottom}%`,
+              height: `${fillHeight}%`,
+            }}
+          />
+        )}
+      </div>
+
+      {/* Draggable thumb */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute left-1/2 h-3.5 w-3.5 -translate-x-1/2 translate-y-1/2 rounded-full border shadow-md transition-transform duration-100 group-hover:scale-115 ${
+          enabled
+            ? 'border-white/40 bg-[#F4F4F5]'
+            : 'border-white/20 bg-[#A1A1AA]'
+        }`}
+        style={{ bottom: `${pct}%` }}
+      />
+    </div>
+  );
 }
 
 const CURVE_FREQS = [
@@ -71,14 +210,27 @@ export function EqualizerModal({
 
   // Update live BiquadFilterNode graph parameters whenever slider values change
   useEffect(() => {
-    if (!audioCtxRef.current || !preampNodeRef.current) return;
-    const now = audioCtxRef.current.currentTime;
+    const ctx = audioCtxRef.current;
+    if (!ctx || !preampNodeRef.current) return;
+    const now = ctx.currentTime;
     const preampGain = settings.enabled ? Math.pow(10, clampEqDb(settings.preampDb) / 20) : 1;
-    preampNodeRef.current.gain.setTargetAtTime(preampGain, now, 0.02);
+    try {
+      preampNodeRef.current.gain.cancelScheduledValues(now);
+      preampNodeRef.current.gain.setValueAtTime(preampNodeRef.current.gain.value, now);
+      preampNodeRef.current.gain.setTargetAtTime(preampGain, now, 0.02);
+    } catch {
+      preampNodeRef.current.gain.value = preampGain;
+    }
 
     filterNodesRef.current.forEach((node, idx) => {
       const db = settings.enabled ? clampEqDb(settings.bands[idx] ?? 0) : 0;
-      node.gain.setTargetAtTime(db, now, 0.02);
+      try {
+        node.gain.cancelScheduledValues(now);
+        node.gain.setValueAtTime(node.gain.value, now);
+        node.gain.setTargetAtTime(db, now, 0.02);
+      } catch {
+        node.gain.value = db;
+      }
     });
   }, [settings]);
 
@@ -156,6 +308,12 @@ export function EqualizerModal({
 
   if (!open) return null;
 
+  const triggerResumeIfPlaying = () => {
+    if (isLiveAudioActive) {
+      onResumeEq?.();
+    }
+  };
+
   const handleBandChange = (idx: number, nextDb: number) => {
     const nextBands = [...settings.bands] as [number, number, number, number, number];
     nextBands[idx] = clampEqDb(nextDb);
@@ -191,8 +349,9 @@ export function EqualizerModal({
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/[0.1] bg-[#141418] p-6 shadow-2xl"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/[0.1] bg-[#141418] p-5 shadow-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
+        onPointerDown={triggerResumeIfPlaying}
       >
         <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -237,12 +396,8 @@ export function EqualizerModal({
             <select
               id="eq-preset-select"
               value={settings.presetId}
-              onPointerDown={() => {
-                if (isLiveAudioActive) onResumeEq?.();
-              }}
-              onTouchStart={() => {
-                if (isLiveAudioActive) onResumeEq?.();
-              }}
+              onPointerDown={triggerResumeIfPlaying}
+              onTouchStart={triggerResumeIfPlaying}
               onChange={(e) => handlePresetChange(e.target.value)}
               className="h-8 rounded-md border border-white/[0.12] bg-[#0D0D10] px-2.5 text-xs text-white focus:border-white/[0.28] focus:outline-none"
             >
@@ -308,29 +463,26 @@ export function EqualizerModal({
         </div>
 
         {/* 5-Band Sliders + Preamp */}
-        <div className="grid grid-cols-6 gap-2 rounded-lg border border-white/[0.07] bg-[#0D0D10] p-4">
+        <div className="grid grid-cols-6 gap-1.5 rounded-lg border border-white/[0.07] bg-[#0D0D10] p-3 sm:gap-2 sm:p-4">
           {/* Preamp */}
-          <div className="flex flex-col items-center gap-2 border-r border-white/[0.07] pr-2">
+          <div className="flex flex-col items-center gap-2 border-r border-white/[0.07] pr-1.5 sm:pr-2">
             <span className="font-mono text-[11px] text-[#D4D4D8] tabular">
               {settings.preampDb > 0 ? `+${settings.preampDb}` : settings.preampDb}dB
             </span>
-            <div className="flex h-32 items-center justify-center">
-              <input
-                type="range"
-                min={-12}
-                max={12}
-                step={0.5}
+            <div className="flex h-32 w-full items-center justify-center py-2">
+              <VerticalEqFader
+                label="プリアンプゲイン"
                 value={settings.preampDb}
-                onChange={(e) =>
+                enabled={settings.enabled}
+                onInteract={triggerResumeIfPlaying}
+                onChange={(nextDb) =>
                   onChange({
                     ...settings,
                     enabled: true,
                     presetId: 'custom',
-                    preampDb: clampEqDb(Number(e.target.value)),
+                    preampDb: nextDb,
                   })
                 }
-                aria-label="プリアンプゲイン"
-                className="studio-slider h-8 w-28 -rotate-90 cursor-pointer touch-none"
               />
             </div>
             <span className="text-[11px] font-medium text-[#8E8E98]">Preamp</span>
@@ -343,16 +495,13 @@ export function EqualizerModal({
                 <span className="font-mono text-[11px] text-white tabular">
                   {val > 0 ? `+${val}` : val}dB
                 </span>
-                <div className="flex h-32 items-center justify-center">
-                  <input
-                    type="range"
-                    min={-12}
-                    max={12}
-                    step={0.5}
+                <div className="flex h-32 w-full items-center justify-center py-2">
+                  <VerticalEqFader
+                    label={`${band.label} バンド`}
                     value={val}
-                    onChange={(e) => handleBandChange(idx, Number(e.target.value))}
-                    aria-label={`${band.label} バンド`}
-                    className="studio-slider h-8 w-28 -rotate-90 cursor-pointer touch-none"
+                    enabled={settings.enabled}
+                    onInteract={triggerResumeIfPlaying}
+                    onChange={(nextDb) => handleBandChange(idx, nextDb)}
                   />
                 </div>
                 <span className="font-mono text-[11px] text-[#A1A1AA]">{band.label}</span>

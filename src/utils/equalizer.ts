@@ -108,3 +108,66 @@ export function computeEqCurveDb(settings: EqSettings, frequencies: number[]): n
     return Math.max(-18, Math.min(18, Number(total.toFixed(2))));
   });
 }
+
+/**
+ * Converts a normalized vertical pointer ratio [0 = bottom (-12dB), 1 = top (+12dB)]
+ * into a 0.5dB-quantized equalizer gain in [-12, +12].
+ */
+export function faderPositionToEqDb(ratioFromBottom: number): number {
+  if (!Number.isFinite(ratioFromBottom)) return 0;
+  const clamped = Math.max(0, Math.min(1, ratioFromBottom));
+  return clampEqDb((clamped - 0.5) * 24);
+}
+
+/**
+ * Converts an equalizer gain in [-12, +12] to a bottom-up percentage [0, 100].
+ */
+export function eqDbToFaderPercent(db: number): number {
+  const clamped = clampEqDb(db);
+  return ((clamped + 12) / 24) * 100;
+}
+
+/**
+ * Apple WebKit (iOS Safari, iPadOS Safari, macOS Safari, and all iOS in-app browsers)
+ * routes MediaSource / ManagedMediaSource playback out-of-process, causing
+ * MediaElementAudioSourceNode to output silence or bypass Web Audio EQ filters.
+ */
+export function shouldPreferWebAudioEqEngine(params: {
+  userAgent: string;
+  vendor: string;
+  platform: string;
+  maxTouchPoints: number;
+  hasMediaSource: boolean;
+  hasManagedMediaSource: boolean;
+}): boolean {
+  const { userAgent, vendor, platform, maxTouchPoints, hasMediaSource, hasManagedMediaSource } = params;
+  if (hasManagedMediaSource && !hasMediaSource) {
+    return true;
+  }
+  const isIosDevice =
+    /iPad|iPhone|iPod/i.test(userAgent) ||
+    (platform === 'MacIntel' && maxTouchPoints > 1);
+  if (isIosDevice) {
+    return true;
+  }
+  const isMacSafari =
+    /AppleWebKit/i.test(userAgent) &&
+    /Safari/i.test(userAgent) &&
+    (/Apple Computer/i.test(vendor) || vendor === '') &&
+    !/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Firefox|FxiOS|Android/i.test(userAgent);
+  return isMacSafari;
+}
+
+export function isAppleWebKitEnvironment(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const win = window as Window & { ManagedMediaSource?: unknown };
+  return shouldPreferWebAudioEqEngine({
+    userAgent: navigator.userAgent || '',
+    vendor: navigator.vendor || '',
+    platform: navigator.platform || '',
+    maxTouchPoints: navigator.maxTouchPoints || 0,
+    hasMediaSource: typeof window.MediaSource === 'function',
+    hasManagedMediaSource: typeof win.ManagedMediaSource === 'function',
+  });
+}
+

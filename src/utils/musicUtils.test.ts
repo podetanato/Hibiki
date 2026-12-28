@@ -30,9 +30,16 @@ import {
   computeEqCurveDb,
   DEFAULT_EQ_SETTINGS,
   EQ_PRESETS,
+  eqDbToFaderPercent,
+  faderPositionToEqDb,
   hasActiveEqAdjustment,
   normalizeEqSettings,
+  shouldPreferWebAudioEqEngine,
 } from './equalizer';
+import {
+  computeTrimmedAudioSegmentSlice,
+  mergeSegmentBufferedRanges,
+} from './webAudioFmp4Player';
 import type { Playlist, Track } from '../types/music';
 
 const sampleTracks: Track[] = [
@@ -331,5 +338,74 @@ test('normalizeEqSettings guards against corrupt or partial localStorage values'
     }
   );
 });
+
+test('vertical EQ fader math maps pointer ratios and dB values cleanly', () => {
+  assert.equal(faderPositionToEqDb(1), 12);
+  assert.equal(faderPositionToEqDb(0.5), 0);
+  assert.equal(faderPositionToEqDb(0), -12);
+  assert.equal(faderPositionToEqDb(0.75), 6);
+  assert.equal(faderPositionToEqDb(1.5), 12);
+  assert.equal(faderPositionToEqDb(-0.2), -12);
+  assert.equal(eqDbToFaderPercent(-12), 0);
+  assert.equal(eqDbToFaderPercent(0), 50);
+  assert.equal(eqDbToFaderPercent(12), 100);
+});
+
+test('shouldPreferWebAudioEqEngine selects WebAudio fMP4 player for WebKit/iOS Safari and keeps MSE for Chromium/Firefox', () => {
+  // iOS Safari 17.1+ with ManagedMediaSource
+  assert.equal(
+    shouldPreferWebAudioEqEngine({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+      vendor: 'Apple Computer, Inc.',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+      hasMediaSource: false,
+      hasManagedMediaSource: true,
+    }),
+    true
+  );
+  // macOS Safari
+  assert.equal(
+    shouldPreferWebAudioEqEngine({
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+      vendor: 'Apple Computer, Inc.',
+      platform: 'MacIntel',
+      maxTouchPoints: 0,
+      hasMediaSource: true,
+      hasManagedMediaSource: false,
+    }),
+    true
+  );
+  // Desktop Chrome
+  assert.equal(
+    shouldPreferWebAudioEqEngine({
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      vendor: 'Google Inc.',
+      platform: 'MacIntel',
+      maxTouchPoints: 0,
+      hasMediaSource: true,
+      hasManagedMediaSource: false,
+    }),
+    false
+  );
+});
+
+test('WebAudio fMP4 helpers compute gapless priming trim and merge contiguous buffered segments', () => {
+  const slice = computeTrimmedAudioSegmentSlice(19.969161, 9.984580498866213, 44100);
+  assert.ok(Math.abs(slice.trimOffsetSec - 9.984580498866213) < 0.0001);
+  assert.ok(Math.abs(slice.playDurationSec - 9.9845805) < 0.001);
+
+  const segments = [
+    { index: 0, offset: 0, size: 100, end: 100, startSec: 0, durationSec: 10 },
+    { index: 1, offset: 100, size: 100, end: 200, startSec: 10, durationSec: 10 },
+    { index: 2, offset: 200, size: 100, end: 300, startSec: 20, durationSec: 10 },
+    { index: 3, offset: 300, size: 100, end: 400, startSec: 30, durationSec: 8 },
+  ];
+  assert.deepEqual(mergeSegmentBufferedRanges(segments, [0, 1, 3]), [
+    { start: 0, end: 20 },
+    { start: 30, end: 38 },
+  ]);
+});
+
 
 
