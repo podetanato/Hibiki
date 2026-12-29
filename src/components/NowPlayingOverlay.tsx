@@ -124,13 +124,27 @@ export function NowPlayingOverlay({
   onSleepTimerChange,
   onRetryLyrics,
 }: NowPlayingOverlayProps) {
+  const lyricsContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const activeLyricIndex = findActiveLyricIndex(lyricsLines, currentTimeSec);
 
   useEffect(() => {
-    if (open && activeTab === 'lyrics' && activeLyricRef.current) {
-      activeLyricRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
+    if (!open || activeTab !== 'lyrics') return;
+    const container = lyricsContainerRef.current;
+    const activeEl = activeLyricRef.current;
+    if (!container || !activeEl) return;
+    if (container.scrollHeight <= container.clientHeight + 4) return;
+    const containerRect = container.getBoundingClientRect();
+    const activeRect = activeEl.getBoundingClientRect();
+    const targetTop =
+      container.scrollTop +
+      (activeRect.top - containerRect.top) -
+      container.clientHeight / 2 +
+      activeEl.clientHeight / 2;
+    container.scrollTo({
+      top: Math.max(0, targetTop),
+      behavior: 'smooth',
+    });
   }, [open, activeTab, activeLyricIndex]);
 
   if (!open || !track) return null;
@@ -468,7 +482,7 @@ export function NowPlayingOverlay({
             })}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4">
+          <div ref={lyricsContainerRef} className="flex-1 overflow-y-auto p-4">
             {activeTab === 'queue' && (
               <div>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#8E8E98]">

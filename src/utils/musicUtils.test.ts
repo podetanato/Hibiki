@@ -37,8 +37,11 @@ import {
   shouldPreferWebAudioEqEngine,
 } from './equalizer';
 import {
+  alignSegmentFromOverlapSamples,
+  computeInitialSegmentSlice,
   computeTrimmedAudioSegmentSlice,
   mergeSegmentBufferedRanges,
+  resolveAudibleTrackTimeSec,
 } from './webAudioFmp4Player';
 import type { Playlist, Track } from '../types/music';
 
@@ -405,6 +408,122 @@ test('WebAudio fMP4 helpers compute gapless priming trim and merge contiguous bu
     { start: 0, end: 20 },
     { start: 30, end: 38 },
   ]);
+});
+
+test('alignSegmentFromOverlapSamples compensates CoreAudio priming trims, insertions, and falls back on silence', () => {
+  const sr = 48000;
+  const prevLen = 48000; // 1.0s
+  const curLen = 48000;  // 1.0s
+  const makeChirp = (length: number, offset = 0): Float32Array => {
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i += 1) {
+      const t = (i + offset) / sr;
+      out[i] = 0.6 * Math.sin(2 * Math.PI * (220 + 440 * t) * t);
+    }
+    return out;
+  };
+
+  const fullWave = makeChirp(prevLen + curLen + 4096);
+  const prevSamples = fullWave.subarray(0, prevLen);
+
+  // 1) Exact 0-lag splice: pairBuffer = prev + cur
+  const exactPair = fullWave.subarray(0, prevLen + curLen);
+  const exactAligned = alignSegmentFromOverlapSamples({
+    prevSamples,
+    prevTrimOffsetSamples: 0,
+    prevPlayDurationSamples: prevLen,
+    pairSamples: exactPair,
+    prevNominalSamples: prevLen,
+    curNominalSamples: curLen,
+    sampleRate: sr,
+  });
+  assert.equal(exactAligned.alignedByOverlap, true);
+  assert.ok(Math.abs(exactAligned.trimOffsetSec - prevLen / sr) < 1e-4);
+  assert.ok(Math.abs(exactAligned.playDurationSec - curLen / sr) < 1e-4);
+
+  // 2) CoreAudio trimmed 2112 priming samples from start of pairBuffer
+  const trimmedPair = fullWave.subarray(2112, prevLen + curLen + 1024);
+  const trimmedAligned = alignSegmentFromOverlapSamples({
+    prevSamples,
+    prevTrimOffsetSamples: 0,
+    prevPlayDurationSamples: prevLen,
+    pairSamples: trimmedPair,
+    prevNominalSamples: prevLen,
+    curNominalSamples: curLen,
+    sampleRate: sr,
+  });
+  assert.equal(trimmedAligned.alignedByOverlap, true);
+  const expectedTrimmedSec = (prevLen - 2112) / sr;
+  assert.ok(
+    Math.abs(trimmedAligned.trimOffsetSec - expectedTrimmedSec) < 2 / sr,
+    `expected ~${expectedTrimmedSec}, got ${trimmedAligned.trimOffsetSec}`
+  );
+
+  // 3) CoreAudio prepended 2112 silence samples before pairBuffer
+  const insertedPair = new Float32Array(2112 + prevLen + curLen);
+  insertedPair.set(fullWave.subarray(0, prevLen + curLen), 2112);
+  const insertedAligned = alignSegmentFromOverlapSamples({
+    prevSamples,
+    prevTrimOffsetSamples: 0,
+    prevPlayDurationSamples: prevLen,
+    pairSamples: insertedPair,
+    prevNominalSamples: prevLen,
+    curNominalSamples: curLen,
+    sampleRate: sr,
+  });
+  assert.equal(insertedAligned.alignedByOverlap, true);
+  const expectedInsertedSec = (prevLen + 2112) / sr;
+  assert.ok(
+    Math.abs(insertedAligned.trimOffsetSec - expectedInsertedSec) < 2 / sr,
+    `expected ~${expectedInsertedSec}, got ${insertedAligned.trimOffsetSec}`
+  );
+
+  // 4) Digital silence falls back cleanly without false correlation
+  const silentPrev = new Float32Array(prevLen);
+  const silentPair = new Float32Array(prevLen + curLen);
+  const silentAligned = alignSegmentFromOverlapSamples({
+    prevSamples: silentPrev,
+    prevTrimOffsetSamples: 0,
+    prevPlayDurationSamples: prevLen,
+    pairSamples: silentPair,
+    prevNominalSamples: prevLen,
+    curNominalSamples: curLen,
+    sampleRate: sr,
+  });
+  assert.equal(silentAligned.alignedByOverlap, false);
+  assert.ok(Math.abs(silentAligned.trimOffsetSec - prevLen / sr) < 1e-4);
+});
+
+test('computeInitialSegmentSlice and computeTrimmedAudioSegmentSlice trim priming and cap padding', () => {
+  const sr = 48000;
+  // 2112 leading silent priming samples + 1.0s nominal audio + 1024 trailing padding
+  const totalSamples = 2112 + sr + 1024;
+  const buf = new Float32Array(totalSamples);
+  for (let i = 2112; i < totalSamples; i += 1) {
+    buf[i] = 0.4;
+  }
+  const initSlice = computeInitialSegmentSlice(buf, totalSamples / sr, 1.0, sr);
+  assert.ok(Math.abs(initSlice.trimOffsetSec - 2112 / sr) < 1e-4);
+  assert.ok(Math.abs(initSlice.playDurationSec - 1.0) < 1e-4);
+
+  // Fallback trimmer when pairBuffer is shorter than prevNominal + curNominal
+  const shortPairSec = 9.9845805 - 2112 / 44100 + 9.9845805;
+  const shortSlice = computeTrimmedAudioSegmentSlice(shortPairSec, 9.9845805, 44100, 9.9845805);
+  assert.ok(Math.abs(shortSlice.trimOffsetSec - (shortPairSec - 9.9845805)) < 1e-4);
+  assert.ok(Math.abs(shortSlice.playDurationSec - 9.9845805) < 1e-4);
+});
+
+test('resolveAudibleTrackTimeSec locks clock to scheduled AudioBufferSource entries', () => {
+  const timeline = [
+    { segIdx: 0, startCtxTime: 10.0, endCtxTime: 20.0, trackStartSec: 0, trackEndSec: 10, rate: 1 },
+    { segIdx: 1, startCtxTime: 20.05, endCtxTime: 30.05, trackStartSec: 10, trackEndSec: 20, rate: 1 },
+  ];
+  assert.equal(resolveAudibleTrackTimeSec(timeline, 9.9, 0), 0);
+  assert.ok(Math.abs(resolveAudibleTrackTimeSec(timeline, 15.25, 0) - 5.25) < 1e-6);
+  // Gap between entry[0] and entry[1] never jumps ahead of seg[0] end
+  assert.equal(resolveAudibleTrackTimeSec(timeline, 20.02, 0), 10);
+  assert.ok(Math.abs(resolveAudibleTrackTimeSec(timeline, 25.05, 0) - 15.0) < 1e-6);
+  assert.equal(resolveAudibleTrackTimeSec(timeline, 35.0, 0), 20);
 });
 
 

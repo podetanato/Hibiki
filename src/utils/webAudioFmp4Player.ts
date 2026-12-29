@@ -9,7 +9,7 @@ import {
 import { ensureWebAudioEqTarget, resumeLiveEqContext, setLiveEqPlayingIntent } from './webAudioEq';
 
 const INITIAL_PROBE_BYTES = 192 * 1024;
-const TARGET_DECODED_AHEAD_SEC = 35;
+const TARGET_DECODED_AHEAD_SEC = 40;
 const SCHEDULE_AHEAD_SEGMENTS = 2;
 const POLL_INTERVAL_MS = 250;
 const MAX_CONSECUTIVE_FAILURES = 3;
@@ -60,10 +60,73 @@ interface DecodedSegment {
   endSec: number;
 }
 
+export interface ScheduledTimelineEntry {
+  segIdx: number;
+  startCtxTime: number;
+  endCtxTime: number;
+  trackStartSec: number;
+  trackEndSec: number;
+  rate: number;
+}
+
+export function resolveAudibleTrackTimeSec(
+  entries: readonly ScheduledTimelineEntry[],
+  ctxCurrentTime: number,
+  fallbackSec: number
+): number {
+  if (entries.length === 0) return fallbackSec;
+  if (ctxCurrentTime < entries[0].startCtxTime) {
+    return fallbackSec;
+  }
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (ctxCurrentTime <= entry.endCtxTime) {
+      const elapsed = Math.max(0, ctxCurrentTime - entry.startCtxTime);
+      return Math.min(entry.trackEndSec, entry.trackStartSec + elapsed * entry.rate);
+    }
+  }
+  const last = entries[entries.length - 1];
+  return last.trackEndSec;
+}
+
+export function computeInitialSegmentSlice(
+  samples: Float32Array | null,
+  decodedDurationSec: number,
+  nominalDurationSec: number,
+  sampleRate: number
+): { trimOffsetSec: number; playDurationSec: number } {
+  if (!Number.isFinite(decodedDurationSec) || decodedDurationSec <= 0) {
+    return { trimOffsetSec: 0, playDurationSec: 0 };
+  }
+  const safeRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 44100;
+  if (
+    !Number.isFinite(nominalDurationSec) ||
+    nominalDurationSec <= 0 ||
+    decodedDurationSec <= nominalDurationSec + 0.008
+  ) {
+    return { trimOffsetSec: 0, playDurationSec: decodedDurationSec };
+  }
+
+  const excessSamples = Math.min(
+    samples ? samples.length : 0,
+    Math.max(0, Math.round((decodedDurationSec - nominalDurationSec) * safeRate))
+  );
+  let leadingSilence = 0;
+  if (samples && excessSamples > 0) {
+    while (leadingSilence < excessSamples && Math.abs(samples[leadingSilence]) < 1e-4) {
+      leadingSilence += 1;
+    }
+  }
+  const trimOffsetSec = leadingSilence / safeRate;
+  const playDurationSec = Math.min(nominalDurationSec, Math.max(0, decodedDurationSec - trimOffsetSec));
+  return { trimOffsetSec, playDurationSec };
+}
+
 export function computeTrimmedAudioSegmentSlice(
   decodedDurationSec: number,
   prevNominalDurationSec: number,
-  sampleRate: number
+  sampleRate: number,
+  curNominalDurationSec = 0
 ): { trimOffsetSec: number; playDurationSec: number } {
   if (!Number.isFinite(decodedDurationSec) || decodedDurationSec <= 0) {
     return { trimOffsetSec: 0, playDurationSec: 0 };
@@ -72,14 +135,158 @@ export function computeTrimmedAudioSegmentSlice(
   if (!Number.isFinite(prevNominalDurationSec) || prevNominalDurationSec <= 0) {
     return { trimOffsetSec: 0, playDurationSec: decodedDurationSec };
   }
-  const trimSamples = Math.round(prevNominalDurationSec * safeRate);
-  const trimOffsetSec = trimSamples / safeRate;
+
+  let trimOffsetSec = Math.round(prevNominalDurationSec * safeRate) / safeRate;
+  // If CoreAudio trimmed priming samples from prev (making total shorter than prev+cur nominal),
+  // align to the tail of pairBuffer so we do not skip into the start of cur.
+  if (
+    Number.isFinite(curNominalDurationSec) &&
+    curNominalDurationSec > 0 &&
+    decodedDurationSec < prevNominalDurationSec + curNominalDurationSec - 0.008 &&
+    decodedDurationSec > curNominalDurationSec + 0.02
+  ) {
+    trimOffsetSec = Math.round((decodedDurationSec - curNominalDurationSec) * safeRate) / safeRate;
+  }
+
   if (trimOffsetSec >= decodedDurationSec - 0.01) {
     return { trimOffsetSec: 0, playDurationSec: decodedDurationSec };
   }
+  const remainingSec = decodedDurationSec - trimOffsetSec;
+  const playDurationSec =
+    Number.isFinite(curNominalDurationSec) && curNominalDurationSec > 0
+      ? Math.min(remainingSec, curNominalDurationSec)
+      : remainingSec;
   return {
     trimOffsetSec,
-    playDurationSec: decodedDurationSec - trimOffsetSec,
+    playDurationSec,
+  };
+}
+
+export function alignSegmentFromOverlapSamples(params: {
+  prevSamples: Float32Array;
+  prevTrimOffsetSamples: number;
+  prevPlayDurationSamples: number;
+  pairSamples: Float32Array;
+  prevNominalSamples: number;
+  curNominalSamples: number;
+  sampleRate: number;
+}): { trimOffsetSec: number; playDurationSec: number; alignedByOverlap: boolean } {
+  const {
+    prevSamples,
+    prevTrimOffsetSamples,
+    prevPlayDurationSamples,
+    pairSamples,
+    prevNominalSamples,
+    curNominalSamples,
+    sampleRate,
+  } = params;
+  const safeRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 44100;
+  const fallback = () => {
+    const slice = computeTrimmedAudioSegmentSlice(
+      pairSamples.length / safeRate,
+      prevNominalSamples / safeRate,
+      safeRate,
+      curNominalSamples / safeRate
+    );
+    return { ...slice, alignedByOverlap: false };
+  };
+
+  const prevStart = Math.max(0, Math.min(prevSamples.length, Math.round(prevTrimOffsetSamples)));
+  const prevEnd = Math.max(prevStart, Math.min(prevSamples.length, Math.round(prevTrimOffsetSamples + prevPlayDurationSamples)));
+  const prevLen = prevEnd - prevStart;
+  if (prevLen < 2048 || pairSamples.length < prevLen) {
+    return fallback();
+  }
+
+  const winLen = Math.min(2048, Math.floor(prevLen * 0.2));
+  if (winLen < 256) return fallback();
+
+  // Pick the loudest interior anchor slice inside prev so quiet intros don't lose precision
+  const anchorFractions = [0.7, 0.5, 0.3];
+  let bestRefStart = -1;
+  let bestRefEnergy = 0;
+  for (const frac of anchorFractions) {
+    const candidateStart = Math.min(
+      prevEnd - winLen - 64,
+      Math.max(prevStart + 64, Math.round(prevStart + prevLen * frac))
+    );
+    if (candidateStart + winLen > prevEnd) continue;
+    let energy = 0;
+    for (let i = 0; i < winLen; i += 1) {
+      const v = prevSamples[candidateStart + i];
+      energy += v * v;
+    }
+    if (energy > bestRefEnergy) {
+      bestRefEnergy = energy;
+      bestRefStart = candidateStart;
+    }
+  }
+
+  const rms = bestRefStart >= 0 ? Math.sqrt(bestRefEnergy / winLen) : 0;
+  if (bestRefStart < 0 || rms < 1e-4) {
+    return fallback();
+  }
+
+  const expectedInPair = bestRefStart - prevStart;
+  const searchRadius = Math.round(0.2 * safeRate);
+  const searchMin = Math.max(0, expectedInPair - searchRadius);
+  const searchMax = Math.min(pairSamples.length - winLen, expectedInPair + searchRadius);
+  if (searchMax < searchMin) return fallback();
+
+  const scoreAt = (pos: number, stride: number): number => {
+    let dot = 0;
+    let candEnergy = 0;
+    let refSubEnergy = 0;
+    for (let i = 0; i < winLen; i += stride) {
+      const a = prevSamples[bestRefStart + i];
+      const b = pairSamples[pos + i];
+      dot += a * b;
+      refSubEnergy += a * a;
+      candEnergy += b * b;
+    }
+    if (candEnergy <= 1e-12 || refSubEnergy <= 1e-12) return -1;
+    return dot / Math.sqrt(refSubEnergy * candEnergy);
+  };
+
+  let bestCoarsePos = expectedInPair;
+  let bestCoarseScore = -2;
+  for (let pos = searchMin; pos <= searchMax; pos += 4) {
+    const s = scoreAt(pos, 4);
+    if (s > bestCoarseScore) {
+      bestCoarseScore = s;
+      bestCoarsePos = pos;
+    }
+  }
+
+  let bestPos = bestCoarsePos;
+  let bestScore = -2;
+  const fineMin = Math.max(searchMin, bestCoarsePos - 8);
+  const fineMax = Math.min(searchMax, bestCoarsePos + 8);
+  for (let pos = fineMin; pos <= fineMax; pos += 1) {
+    const s = scoreAt(pos, 1);
+    if (s > bestScore) {
+      bestScore = s;
+      bestPos = pos;
+    }
+  }
+
+  if (bestScore < 0.85) {
+    return fallback();
+  }
+
+  const distToPrevEnd = prevEnd - bestRefStart;
+  const curStartSample = Math.max(0, Math.min(pairSamples.length, bestPos + distToPrevEnd));
+  const availableCurSamples = Math.max(0, pairSamples.length - curStartSample);
+  if (availableCurSamples < Math.round(0.02 * safeRate)) {
+    return fallback();
+  }
+  const playSamples =
+    curNominalSamples > 0 ? Math.min(availableCurSamples, Math.round(curNominalSamples)) : availableCurSamples;
+
+  return {
+    trimOffsetSec: curStartSample / safeRate,
+    playDurationSec: playSamples / safeRate,
+    alignedByOverlap: true,
   };
 }
 
@@ -198,6 +405,7 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
   const decodedSegments = new Map<number, DecodedSegment>();
   const decodingIndices = new Set<number>();
   const activeSources = new Set<AudioBufferSourceNode>();
+  const scheduledTimeline: ScheduledTimelineEntry[] = [];
 
   const setBuffering = (next: boolean) => {
     if (isCurrentlyBuffering === next) return;
@@ -209,7 +417,11 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
     const dur = index?.totalDurationSec || 0;
     let raw = pausedAtSec;
     if (wantPlay && !isCurrentlyBuffering && !hasEnded && ctx.state === 'running' && activeSources.size > 0) {
-      raw = anchorTrackSec + (ctx.currentTime - anchorCtxTime) * currentPlaybackRate;
+      raw = resolveAudibleTrackTimeSec(
+        scheduledTimeline,
+        ctx.currentTime,
+        pausedAtSec
+      );
     }
     if (dur > 0) return Math.max(0, Math.min(dur, raw));
     return Math.max(0, raw);
@@ -231,6 +443,7 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
       }
     }
     activeSources.clear();
+    scheduledTimeline.length = 0;
     scheduledNextSegIdx = -1;
     scheduledNextCtxTime = 0;
   };
@@ -327,7 +540,17 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
 
       const wallDuration = remainingSegSec / currentPlaybackRate;
       const startWhen = Math.max(ctx.currentTime, scheduledNextCtxTime);
+      const endWhen = startWhen + wallDuration;
       const isFinalSegment = segIdx === index.segments.length - 1;
+
+      scheduledTimeline.push({
+        segIdx,
+        startCtxTime: startWhen,
+        endCtxTime: endWhen,
+        trackStartSec: segmentStartTrackSec,
+        trackEndSec: segmentStartTrackSec + remainingSegSec,
+        rate: currentPlaybackRate,
+      });
 
       activeSources.add(src);
       src.onended = () => {
@@ -341,6 +564,7 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
         if (isFinalSegment && wantPlay) {
           hasEnded = true;
           pausedAtSec = index?.totalDurationSec || dec.endSec;
+          scheduledTimeline.length = 0;
           setBuffering(false);
           setLiveEqPlayingIntent(false);
           onTimeUpdate(pausedAtSec, pausedAtSec);
@@ -348,16 +572,19 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
           onEnded();
           return;
         }
-        // If playback stalled waiting for next chunk decode, enter buffering until pump decodes it
-        if (wantPlay && activeSources.size === 0 && !decodedSegments.has(segIdx + 1)) {
+        if (wantPlay && activeSources.size === 0) {
           pausedAtSec = dec.endSec;
-          setBuffering(true);
-          void pumpNextBatch();
+          if (decodedSegments.has(segIdx + 1)) {
+            scheduleFromCurrentPosition();
+          } else {
+            setBuffering(true);
+            void pumpNextBatch();
+          }
         }
       };
 
       src.start(startWhen, bufOffset, remainingSegSec);
-      scheduledNextCtxTime = startWhen + wallDuration;
+      scheduledNextCtxTime = endWhen;
       scheduledNextSegIdx = segIdx + 1;
     }
   };
@@ -382,18 +609,40 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
       if (prevSeg && prevBytes) {
         const combined = concatUint8List([initBytes, prevBytes, segBytes]);
         audioBuffer = await ctx.decodeAudioData(toArrayBuffer(combined));
-        const sliced = computeTrimmedAudioSegmentSlice(
-          audioBuffer.duration,
-          prevSeg.durationSec,
-          audioBuffer.sampleRate
-        );
-        trimOffsetSec = sliced.trimOffsetSec;
-        playDurationSec = sliced.playDurationSec;
+        const prevDecoded = decodedSegments.get(prevIdx);
+        if (prevDecoded && prevDecoded.buffer.sampleRate === audioBuffer.sampleRate) {
+          const aligned = alignSegmentFromOverlapSamples({
+            prevSamples: prevDecoded.buffer.getChannelData(0),
+            prevTrimOffsetSamples: Math.round(prevDecoded.trimOffsetSec * prevDecoded.buffer.sampleRate),
+            prevPlayDurationSamples: Math.round(prevDecoded.playDurationSec * prevDecoded.buffer.sampleRate),
+            pairSamples: audioBuffer.getChannelData(0),
+            prevNominalSamples: Math.round(prevSeg.durationSec * audioBuffer.sampleRate),
+            curNominalSamples: Math.round(seg.durationSec * audioBuffer.sampleRate),
+            sampleRate: audioBuffer.sampleRate,
+          });
+          trimOffsetSec = aligned.trimOffsetSec;
+          playDurationSec = aligned.playDurationSec;
+        } else {
+          const sliced = computeTrimmedAudioSegmentSlice(
+            audioBuffer.duration,
+            prevSeg.durationSec,
+            audioBuffer.sampleRate,
+            seg.durationSec
+          );
+          trimOffsetSec = sliced.trimOffsetSec;
+          playDurationSec = sliced.playDurationSec;
+        }
       } else {
         const combined = concatUint8List([initBytes, segBytes]);
         audioBuffer = await ctx.decodeAudioData(toArrayBuffer(combined));
-        trimOffsetSec = 0;
-        playDurationSec = audioBuffer.duration;
+        const initial = computeInitialSegmentSlice(
+          audioBuffer.numberOfChannels > 0 ? audioBuffer.getChannelData(0) : null,
+          audioBuffer.duration,
+          seg.durationSec,
+          audioBuffer.sampleRate
+        );
+        trimOffsetSec = initial.trimOffsetSec;
+        playDurationSec = initial.playDurationSec;
       }
 
       if (destroyed) return;
@@ -448,10 +697,10 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
       return;
     }
 
-    // Ensure next needed segment is downloaded (if segIdx > 0 and prev segment bytes are missing for priming, fetch [segIdx-1..segIdx])
+    // Only skip segments that are already decoded (do not skip raw-only segments that still need decoding)
     while (
       nextSegmentIdx < index.segments.length &&
-      (decodedSegments.has(nextSegmentIdx) || rawSegments.has(nextSegmentIdx))
+      decodedSegments.has(nextSegmentIdx)
     ) {
       nextSegmentIdx += 1;
     }
@@ -459,6 +708,15 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
     if (nextSegmentIdx >= index.segments.length) return;
 
     const targetIdx = nextSegmentIdx;
+    if (
+      rawSegments.has(targetIdx) &&
+      (targetIdx === 0 || rawSegments.has(targetIdx - 1))
+    ) {
+      nextSegmentIdx = targetIdx + 1;
+      await decodeSegment(targetIdx);
+      return;
+    }
+
     const needPrimingPrev = targetIdx > 0 && !rawSegments.has(targetIdx - 1);
     const startIdx = needPrimingPrev ? targetIdx - 1 : targetIdx;
     const endIdx = targetIdx;
@@ -546,10 +804,15 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
     if (pollTimer !== null) return;
     pollTimer = window.setInterval(() => {
       if (destroyed) return;
+      while (scheduledTimeline.length > 1 && scheduledTimeline[0].endCtxTime < ctx.currentTime - 2) {
+        scheduledTimeline.shift();
+      }
       const cur = getCurrentTime();
       if (wantPlay && !isCurrentlyBuffering && !hasEnded && activeSources.size > 0) {
         pausedAtSec = cur;
         onTimeUpdate(cur, index?.totalDurationSec || 0);
+      } else if (wantPlay && !hasEnded && activeSources.size === 0 && ctx.state === 'running') {
+        scheduleFromCurrentPosition();
       }
       void pumpNextBatch();
     }, POLL_INTERVAL_MS);

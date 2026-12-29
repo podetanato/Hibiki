@@ -203,7 +203,24 @@ export function useBackgroundMediaSession({
     };
   }, []);
 
-  // Update Lock Screen scrubber position
+  const lastPositionSyncRef = useRef<{
+    trackId: string | null;
+    isPlaying: boolean;
+    duration: number;
+    playbackRate: number;
+    position: number;
+    syncedAtMs: number;
+  }>({
+    trackId: null,
+    isPlaying: false,
+    duration: 0,
+    playbackRate: 1,
+    position: 0,
+    syncedAtMs: 0,
+  });
+
+  // Update Lock Screen scrubber position only on discrete state changes or drift > 2s
+  // (avoids 4Hz MediaSession IPC spam on iOS Safari alongside the silent WAV anchor)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
@@ -211,16 +228,41 @@ export function useBackgroundMediaSession({
     const effectiveDur = durationSec > 0 ? durationSec : track.durationSec || 0;
     if (effectiveDur <= 0) return;
 
+    const clampedPos = Math.min(effectiveDur, Math.max(0, currentTimeSec));
+    const safeRate = Math.max(0.25, playbackRate);
+    const prev = lastPositionSyncRef.current;
+    const now = Date.now();
+    const elapsedSec = prev.isPlaying ? ((now - prev.syncedAtMs) / 1000) * prev.playbackRate : 0;
+    const expectedPos = prev.position + elapsedSec;
+    const drift = Math.abs(clampedPos - expectedPos);
+
+    const needsSync =
+      prev.trackId !== track.id ||
+      prev.isPlaying !== isPlaying ||
+      Math.abs(prev.duration - effectiveDur) > 0.5 ||
+      Math.abs(prev.playbackRate - safeRate) > 0.01 ||
+      drift > 2.0;
+
+    if (!needsSync) return;
+
     try {
       ms.setPositionState({
         duration: effectiveDur,
-        playbackRate: Math.max(0.25, playbackRate),
-        position: Math.min(effectiveDur, Math.max(0, currentTimeSec)),
+        playbackRate: safeRate,
+        position: clampedPos,
       });
+      lastPositionSyncRef.current = {
+        trackId: track.id,
+        isPlaying,
+        duration: effectiveDur,
+        playbackRate: safeRate,
+        position: clampedPos,
+        syncedAtMs: now,
+      };
     } catch {
       // Ignore position errors when switching tracks
     }
-  }, [track, currentTimeSec, durationSec, playbackRate]);
+  }, [track, isPlaying, currentTimeSec, durationSec, playbackRate]);
 
   // Visibility guard: keep audio session alive / re-assert when iOS switches visibility
   useEffect(() => {
