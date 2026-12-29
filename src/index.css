@@ -2,23 +2,25 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Plus Jakarta Sans", "Noto Sans JP", system-ui, sans-serif;
+  --font-display: "Syne", "Plus Jakarta Sans", "Noto Sans JP", system-ui, sans-serif;
   --font-sans: "Noto Sans JP", "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
   color-scheme: dark;
-  --bg-canvas: #0A0A0B;
-  --bg-surface: #131316;
-  --bg-elevated: #1A1A1F;
+  --bg-canvas: #050507;
+  --bg-surface: #0D0D12;
+  --bg-elevated: #15151C;
   --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text-primary: #F4F4F5;
-  --text-secondary: #A1A1AA;
-  --text-muted: #71717A;
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #F5F5F7;
+  --text-secondary: #A4A4B0;
+  --text-muted: #72727E;
   --accent: #E83B3B;
-  --accent-hover: #F24C4C;
+  --accent-hover: #FF4D4D;
+  --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 html,
@@ -30,10 +32,67 @@ body,
   font-family: var(--font-sans);
 }
 
+/* Architectural hairline background grid (subtle spatial depth) */
+.hibiki-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 15%, #000 35%, transparent 100%);
+}
+
+/* Brushed smoked glass panel */
+.hibiki-glass {
+  background: linear-gradient(180deg, rgba(22, 22, 29, 0.78) 0%, rgba(10, 10, 14, 0.88) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 24px 60px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(26px);
+}
+
+/* Vinyl disc micro-grooves with luminous specular reflection */
+.hibiki-vinyl-disc {
+  background:
+    conic-gradient(
+      from 35deg at 50% 50%,
+      rgba(255, 255, 255, 0.16) 0deg,
+      rgba(255, 255, 255, 0.02) 48deg,
+      transparent 110deg,
+      rgba(255, 255, 255, 0.12) 180deg,
+      rgba(255, 255, 255, 0.015) 235deg,
+      transparent 300deg,
+      rgba(255, 255, 255, 0.16) 360deg
+    ),
+    radial-gradient(circle at center, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.22) 3%, transparent 3.5%),
+    radial-gradient(circle at center, #24242E 0%, #17171E 15%, transparent 15.5%),
+    repeating-radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.075) 0px,
+      rgba(255, 255, 255, 0.075) 1px,
+      rgba(9, 9, 13, 0.97) 2px,
+      rgba(9, 9, 13, 0.97) 5px
+    );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.15),
+    0 20px 44px rgba(0, 0, 0, 0.8);
+}
+
+/* 3D Perspective Gallery Showcase */
+.hibiki-stage-3d {
+  transform: perspective(1200px) rotateY(-8deg) rotateX(3deg);
+  transition: transform 640ms var(--ease-expo-out);
+  will-change: transform;
+}
+
+.group:hover .hibiki-stage-3d,
+.hibiki-stage-3d:hover {
+  transform: perspective(1200px) rotateY(0deg) rotateX(0deg) scale(1.03);
+}
+
 /* Refined dark scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -46,12 +105,289 @@ body,
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.24);
 }
 
 /* Tabular numerals helper */
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- GPU-Composited Kinetic Motion System ---------------- */
+
+@keyframes hibikiViewEnter {
+  from {
+    opacity: 0.25;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hibikiStaggerIn {
+  from {
+    opacity: 0.25;
+    transform: translate3d(0, 12px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hibikiOverlayEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0) scale(0.98);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes hibikiModalBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hibikiModalPanel {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.955);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hibikiToastEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hibikiSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes hibikiAmbientDrift {
+  0% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, 3%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+  }
+}
+
+@keyframes hibikiMarquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes hibikiWaveGlide {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes hibikiWaveGlideReverse {
+  from {
+    transform: translate3d(-50%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hibikiFloatGentle {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes hibikiEqBar1 {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(0.95); }
+}
+
+@keyframes hibikiEqBar2 {
+  0%, 100% { transform: scaleY(0.85); }
+  45% { transform: scaleY(0.32); }
+}
+
+@keyframes hibikiEqBar3 {
+  0%, 100% { transform: scaleY(0.45); }
+  55% { transform: scaleY(1); }
+}
+
+@keyframes hibikiEqBar4 {
+  0%, 100% { transform: scaleY(0.92); }
+  40% { transform: scaleY(0.35); }
+}
+
+@keyframes hibikiLikePop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.36); }
+  70% { transform: scale(0.9); }
+  100% { transform: scale(1); }
+}
+
+.hibiki-view-enter {
+  animation: hibikiViewEnter 340ms var(--ease-expo-out) both;
+}
+
+.hibiki-stagger-item {
+  animation: hibikiStaggerIn 320ms var(--ease-expo-out) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 8) * 24ms);
+}
+
+.hibiki-overlay-enter {
+  animation: hibikiOverlayEnter 380ms var(--ease-expo-out) both;
+}
+
+.hibiki-modal-backdrop {
+  animation: hibikiModalBackdrop 220ms ease-out both;
+}
+
+.hibiki-modal-panel {
+  animation: hibikiModalPanel 320ms var(--ease-expo-out) both;
+}
+
+.hibiki-toast-enter {
+  animation: hibikiToastEnter 280ms var(--ease-spring) both;
+}
+
+.hibiki-ambient-drift {
+  animation: hibikiAmbientDrift 16s ease-in-out infinite;
+  will-change: transform;
+}
+
+.hibiki-float-gentle {
+  animation: hibikiFloatGentle 7s ease-in-out infinite;
+  will-change: transform;
+}
+
+.hibiki-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: hibikiMarquee 36s linear infinite;
+  will-change: transform;
+}
+
+.hibiki-marquee-wrapper:hover .hibiki-marquee-track {
+  animation-play-state: paused;
+}
+
+.hibiki-wave-glide {
+  animation: hibikiWaveGlide 9s linear infinite;
+  will-change: transform;
+}
+
+.hibiki-wave-glide-paused {
+  animation: hibikiWaveGlide 9s linear infinite;
+  animation-play-state: paused;
+}
+
+.hibiki-wave-glide-rev {
+  animation: hibikiWaveGlideReverse 13s linear infinite;
+  will-change: transform;
+}
+
+.hibiki-wave-glide-rev-paused {
+  animation: hibikiWaveGlideReverse 13s linear infinite;
+  animation-play-state: paused;
+}
+
+.hibiki-spin-disc {
+  animation: hibikiSpinSlow 16s linear infinite;
+  will-change: transform;
+}
+
+.hibiki-spin-disc-paused {
+  animation: hibikiSpinSlow 16s linear infinite;
+  animation-play-state: paused;
+}
+
+.hibiki-eq-bar-1 {
+  transform-origin: bottom;
+  animation: hibikiEqBar1 0.72s ease-in-out infinite;
+}
+
+.hibiki-eq-bar-2 {
+  transform-origin: bottom;
+  animation: hibikiEqBar2 0.58s ease-in-out infinite;
+}
+
+.hibiki-eq-bar-3 {
+  transform-origin: bottom;
+  animation: hibikiEqBar3 0.84s ease-in-out infinite;
+}
+
+.hibiki-eq-bar-4 {
+  transform-origin: bottom;
+  animation: hibikiEqBar4 0.64s ease-in-out infinite;
+}
+
+.hibiki-like-pop {
+  animation: hibikiLikePop 360ms var(--ease-spring);
+}
+
+/* Specular sweep on hover */
+.hibiki-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.hibiki-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.16) 50%,
+    transparent 70%
+  );
+  transform: translate3d(-120%, 0, 0);
+  transition: transform 650ms var(--ease-expo-out);
+  pointer-events: none;
+}
+
+.hibiki-sheen:hover::after {
+  transform: translate3d(120%, 0, 0);
 }
 
 /* Clean custom range input for seek & volume */
@@ -74,14 +410,14 @@ input[type="range"].studio-slider::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   border-radius: 9999px;
-  background: #F4F4F5;
+  background: #F5F5F7;
   margin-top: -4.5px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35), 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: transform 140ms var(--ease-expo-out);
 }
 
 input[type="range"].studio-slider:hover::-webkit-slider-thumb {
-  transform: scale(1.18);
+  transform: scale(1.22);
 }
 
 input[type="range"].studio-slider::-moz-range-track {
@@ -95,8 +431,8 @@ input[type="range"].studio-slider::-moz-range-thumb {
   height: 12px;
   border: none;
   border-radius: 9999px;
-  background: #F4F4F5;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  background: #F5F5F7;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35), 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {

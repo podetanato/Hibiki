@@ -12,7 +12,6 @@ import { EqualizerModal } from './components/EqualizerModal';
 import { MobileNav } from './components/MobileNav';
 import { NowPlayingOverlay } from './components/NowPlayingOverlay';
 import { PlayerBar } from './components/PlayerBar';
-import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { ExploreView, HomeView, LibraryView, PlaylistDetailView, SearchView } from './components/Views';
 import { useBackgroundMediaSession } from './hooks/useBackgroundMediaSession';
@@ -662,11 +661,11 @@ export default function App() {
       setSearchLoading(true);
       setSearchNote(null);
 
-      // Direct YouTube URL detection
+      // Direct track URL detection
       const directVideoId = extractYouTubeVideoId(q);
       if (directVideoId) {
-        let title = `YouTube動画 (${directVideoId})`;
-        let artist = 'YouTube';
+        let title = `トラック (${directVideoId})`;
+        let artist = '外部トラック';
         let thumbnail = `https://i.ytimg.com/vi/${directVideoId}/hqdefault.jpg`;
         try {
           const res = await fetch(`/api/oembed?videoId=${encodeURIComponent(directVideoId)}`);
@@ -699,12 +698,12 @@ export default function App() {
           source: 'direct',
         };
         setSearchResults([directTrack]);
-        setSearchNote('YouTube URLを検出しました。再生ボタンからすぐ視聴できます。');
+        setSearchNote('楽曲URLを検出しました。再生ボタンからすぐ再生できます。');
         setSearchLoading(false);
         return;
       }
 
-      // Live YouTube / YouTube Music search proxy
+      // Live music search proxy
       try {
         const res = await fetch(
           `/api/search?q=${encodeURIComponent(q)}&musicOnly=${useMusicOnly ? '1' : '0'}`
@@ -714,7 +713,7 @@ export default function App() {
           if (Array.isArray(data.results) && data.results.length > 0) {
             setSearchResults(data.results);
             if (data.source === 'youtube_music') {
-              setSearchNote('YouTube Musicの楽曲のみを表示しています（通常の動画は除外）');
+              setSearchNote('公式トラック・音楽リリースのみを表示しています');
             }
             setSearchLoading(false);
             return;
@@ -932,44 +931,34 @@ export default function App() {
     [setUserPlaylists, setLikedIds, setHistoryTracks, setSavedTracks, showToast]
   );
 
+  const ambientColor = currentTrack?.accentColor || featuredPlaylist?.accentColor || '#E83B3B';
+
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#0A0A0B] text-[#F4F4F5]">
+    <div className="relative flex h-screen w-full overflow-hidden bg-[#060608] text-[#F5F5F7]">
+      {/* Atmospheric Stage Backdrop */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        <div
+          className="hibiki-ambient-drift absolute -top-40 left-[15%] h-[520px] w-[520px] rounded-full opacity-18 blur-[140px] transition-colors duration-1000"
+          style={{ backgroundColor: ambientColor }}
+        />
+        <div
+          className="hibiki-ambient-drift absolute -bottom-44 right-[8%] h-[420px] w-[420px] rounded-full opacity-12 blur-[140px]"
+          style={{ backgroundColor: '#E83B3B', animationDelay: '-8s' }}
+        />
+        <div className="hibiki-grid-bg absolute inset-0" />
+      </div>
 
-      {/* Left Sidebar (Desktop) */}
-      <Sidebar
-        activeView={activeView}
-        activePlaylistId={activePlaylistId}
-        playlists={allPlaylists}
-        likedCount={likedIds.length}
-        onNavigate={(view) => {
-          setActiveView(view);
-          setPendingDeletePlaylistId(null);
-        }}
-        onOpenPlaylist={(plId) => {
-          setActivePlaylistId(plId);
-          setActiveView('playlist');
-          setPendingDeletePlaylistId(null);
-        }}
-        onOpenLiked={() => {
-          setLibraryTab('liked');
-          setActiveView('library');
-        }}
-        onCreatePlaylist={() => {
-          setEditingPlaylist(null);
-          setPlaylistTargetTrack(null);
-          setCreatePlaylistOpen(true);
-        }}
-        eqEnabled={eqSettings.enabled}
-        onOpenEqualizer={() => setEqualizerOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
-      />
-
-      {/* Main Content Shell */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      {/* Full-Width Spatial Shell */}
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar
+          activeView={activeView}
           searchInputRef={searchInputRef}
           searchQuery={searchQuery}
+          isPlaying={isPlaying}
+          onNavigate={(view) => {
+            setActiveView(view);
+            setPendingDeletePlaylistId(null);
+          }}
           onSearchQueryChange={setSearchQuery}
           onSubmitSearch={executeSearch}
           onCreatePlaylist={() => {
@@ -977,15 +966,23 @@ export default function App() {
             setPlaylistTargetTrack(null);
             setCreatePlaylistOpen(true);
           }}
-          onGoHome={() => setActiveView('home')}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onGoHome={() => {
+            setActiveView('home');
+            setPendingDeletePlaylistId(null);
+          }}
         />
 
-        <main className="flex-1 overflow-y-auto px-4 pt-6 pb-[136px] lg:px-8 lg:pt-8 lg:pb-[104px]">
-          <div className="mx-auto w-full max-w-[1320px]">
+        <main className="flex-1 overflow-y-auto px-4 pt-5 pb-[138px] lg:px-8 lg:pt-7 lg:pb-[128px]">
+          <div
+            key={`${activeView}-${activePlaylistId || 'root'}`}
+            className="hibiki-view-enter mx-auto w-full max-w-[1380px]"
+          >
             {activeView === 'home' && (
               <HomeView
                 featuredPlaylist={featuredPlaylist}
                 curatedPlaylists={CURATED_PLAYLISTS}
+                userPlaylists={userPlaylists}
                 quickPicks={quickPicks}
                 historyTracks={historyTracks}
                 trackMap={trackMap}
@@ -1002,7 +999,6 @@ export default function App() {
                 }}
                 onPlayPlaylist={handlePlayPlaylist}
                 onSeeAllTracks={() => setActiveView('library')}
-                onOpenSearch={() => setActiveView('search')}
               />
             )}
 
@@ -1086,6 +1082,7 @@ export default function App() {
                 onImportBackup={handleImportBackup}
                 onOpenEqualizer={() => setEqualizerOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
+                onOpenShortcuts={() => setShortcutsOpen(true)}
               />
             )}
 
@@ -1237,7 +1234,7 @@ export default function App() {
         onToggleLowQuality={() => {
           setLowQualityMode((prev) => {
             const next = !prev;
-            showToast(next ? '省通信モード (48kbps AAC) をオンにしました' : '標準音質 (128kbps AAC) に戻しました');
+            showToast(next ? '省データ音質 (48kbps) をオンにしました' : '標準音質 (128kbps) に戻しました');
             return next;
           });
         }}
@@ -1327,7 +1324,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[124px] left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#1C1C22] px-4 py-2 text-xs font-medium text-white shadow-xl lg:bottom-[94px]"
+          className="hibiki-toast-enter hibiki-glass fixed bottom-[124px] left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-xl border border-white/[0.14] px-4 py-2.5 text-xs font-medium text-white shadow-2xl lg:bottom-[104px]"
         >
           {toast}
         </div>

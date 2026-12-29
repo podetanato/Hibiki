@@ -17,7 +17,7 @@ export function MobileNav({ activeView, onNavigate }: MobileNavProps) {
   return (
     <nav
       aria-label="モバイルナビゲーション"
-      className="fixed inset-x-0 bottom-0 z-30 flex h-[52px] items-center justify-around border-t border-white/[0.08] bg-[#0D0D10]/95 backdrop-blur-xl lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-[52px] items-center justify-around border-t border-white/[0.08] bg-[#09090D]/92 backdrop-blur-2xl lg:hidden"
     >
       {ITEMS.map(({ id, label, icon: Icon }) => {
         const active = activeView === id || (id === 'library' && activeView === 'playlist');
@@ -27,11 +27,21 @@ export function MobileNav({ activeView, onNavigate }: MobileNavProps) {
             type="button"
             onClick={() => onNavigate(id)}
             aria-current={active ? 'page' : undefined}
-            className={`flex h-full min-w-[64px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              active ? 'text-white' : 'text-[#71717A] hover:text-[#D4D4D8]'
+            className={`relative flex h-full min-w-[64px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-all duration-150 active:scale-95 ${
+              active ? 'text-white' : 'text-[#72727E] hover:text-[#D4D4DC]'
             }`}
           >
-            <Icon size={18} strokeWidth={active ? 2.2 : 1.7} />
+            <span
+              aria-hidden="true"
+              className={`absolute top-0 h-[2px] w-7 rounded-full bg-[#E83B3B] transition-all duration-200 ${
+                active ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0'
+              }`}
+            />
+            <Icon
+              size={18}
+              strokeWidth={active ? 2.25 : 1.75}
+              className={`transition-transform duration-150 ${active ? 'scale-105 text-white' : ''}`}
+            />
             <span>{label}</span>
           </button>
         );
