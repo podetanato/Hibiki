@@ -157,7 +157,7 @@ export function NowPlayingOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="再生中のプレイヤー"
-      className="hibiki-overlay-enter fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#050507] text-white"
+      className="hibiki-overlay-enter fixed inset-0 z-40 flex flex-col overflow-x-hidden overflow-y-hidden bg-[#050507] text-white"
     >
       {/* Dynamic Ambient Stage Layer */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -216,19 +216,19 @@ export function NowPlayingOverlay({
       </div>
 
       {/* Main Spatial Listening Stage */}
-      <div className="relative z-10 grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-y-auto px-5 py-4 lg:grid-cols-[minmax(0,1.18fr)_minmax(360px,0.82fr)] lg:gap-12 lg:overflow-hidden lg:px-12 lg:py-6">
+      <div className="relative z-10 grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1.18fr)_minmax(360px,0.82fr)] lg:gap-12 lg:overflow-hidden lg:px-12 lg:py-6">
         {/* Left: Kinetic Turntable + Tonearm Stage + Controls */}
         <div className="flex flex-col items-center justify-center">
           <div className="w-full max-w-[540px]">
             {/* Kinetic Vinyl, Sleeve & Articulated Tonearm */}
-            <div className="relative mx-auto flex w-full max-w-[330px] items-center justify-center sm:max-w-[400px] lg:max-w-[440px]">
+            <div className="relative mx-auto flex w-full max-w-[270px] items-center justify-center sm:max-w-[380px] lg:max-w-[440px]">
               {/* Protruding Vinyl Record */}
               <div
                 aria-hidden="true"
                 className={`hibiki-vinyl-disc absolute right-0 aspect-square w-[74%] rounded-full transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                   isPlaying
-                    ? 'hibiki-spin-disc translate-x-3 opacity-100'
-                    : 'hibiki-spin-disc-paused translate-x-0 opacity-85'
+                    ? 'hibiki-spin-disc opacity-100'
+                    : 'hibiki-spin-disc-paused opacity-85'
                 }`}
               >
                 <div
@@ -260,7 +260,7 @@ export function NowPlayingOverlay({
 
               {/* Sleeve Cover */}
               <div
-                className={`hibiki-stage-3d relative z-10 mr-8 aspect-square w-[80%] overflow-hidden rounded-2xl border border-white/[0.18] shadow-[0_32px_68px_rgba(0,0,0,0.82)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] sm:mr-12 ${
+                className={`hibiki-stage-3d relative z-10 mr-6 aspect-square w-[80%] overflow-hidden rounded-2xl border border-white/[0.18] shadow-[0_32px_68px_rgba(0,0,0,0.82)] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] sm:mr-10 ${
                   isPlaying ? 'scale-100' : 'scale-[0.97]'
                 }`}
               >

@@ -973,7 +973,7 @@ export default function App() {
           }}
         />
 
-        <main className="flex-1 overflow-y-auto px-4 pt-5 pb-[138px] lg:px-8 lg:pt-7 lg:pb-[128px]">
+        <main className="flex-1 overflow-x-hidden overflow-y-auto px-4 pt-5 pb-[138px] lg:px-8 lg:pt-7 lg:pb-[128px]">
           <div
             key={`${activeView}-${activePlaylistId || 'root'}`}
             className="hibiki-view-enter mx-auto w-full max-w-[1380px]"
