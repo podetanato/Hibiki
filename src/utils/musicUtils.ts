@@ -502,4 +502,91 @@ export function pickNextRelatedTrack(
   return pickAutoPlayNextTrack(currentTrack, queue, catalog);
 }
 
+function seededScore(seed: number, key: string): number {
+  let h = (Math.floor(seed * 0x7fffffff) ^ 0x811c9dc5) >>> 0;
+  for (let i = 0; i < key.length; i += 1) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  return (h >>> 0) / 0x100000000;
+}
 
+/**
+ * Picks Editorial Selection playlist: if playable user playlists exist, picks randomly among them;
+ * otherwise defaults to "深夜の東京ハイウェイ" (first preset playlist).
+ */
+export function pickRandomEditorialPlaylist(
+  userPlaylists: Playlist[],
+  presetPlaylists: Playlist[],
+  trackMap: ReadonlyMap<string, Track>,
+  seed: number
+): Playlist | null {
+  const playableUser = userPlaylists.filter(
+    (p) => !p.isCurated && p.trackIds.some((id) => trackMap.has(id))
+  );
+  if (playableUser.length > 0) {
+    let best = playableUser[0];
+    let bestScore = -1;
+    for (const pl of playableUser) {
+      const score = seededScore(seed, `editorial:${pl.id}`);
+      if (score > bestScore) {
+        bestScore = score;
+        best = pl;
+      }
+    }
+    return best;
+  }
+
+  const defaultPreset =
+    presetPlaylists.find((p) => p.id === 'mix-tokyo-night') || presetPlaylists[0] || null;
+  return defaultPreset;
+}
+
+/**
+ * Builds randomized, duplicate-free Quick Picks exclusively from liked tracks,
+ * user playlists, and play history (never pre-installed catalog tracks).
+ */
+export function buildQuickPicksTracks(params: {
+  likedTracks: Track[];
+  userPlaylists: Playlist[];
+  historyTracks: Track[];
+  trackMap: ReadonlyMap<string, Track>;
+  seed: number;
+  limit?: number;
+}): Track[] {
+  const { likedTracks, userPlaylists, historyTracks, trackMap, seed, limit = 16 } = params;
+  const seenIds = new Set<string>();
+  const seenVideoIds = new Set<string>();
+  const unique: Track[] = [];
+
+  const addIfUnique = (track: Track | undefined) => {
+    if (!track) return;
+    if (seenIds.has(track.id) || (track.videoId && seenVideoIds.has(track.videoId))) {
+      return;
+    }
+    seenIds.add(track.id);
+    if (track.videoId) seenVideoIds.add(track.videoId);
+    unique.push(track);
+  };
+
+  for (const track of likedTracks) addIfUnique(track);
+  for (const pl of userPlaylists) {
+    if (pl.isCurated) continue;
+    for (const id of pl.trackIds) {
+      addIfUnique(trackMap.get(id));
+    }
+  }
+  for (const track of historyTracks) addIfUnique(track);
+
+  return unique
+    .map((track) => ({
+      track,
+      score: seededScore(seed, `quick:${track.videoId || track.id}`),
+    }))
+    .sort((a, b) => a.score - b.score)
+    .slice(0, limit)
+    .map((entry) => entry.track);
+}

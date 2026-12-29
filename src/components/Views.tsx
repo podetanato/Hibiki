@@ -32,7 +32,7 @@ interface SharedTrackHandlers {
 /* ---------------- HOME VIEW ---------------- */
 
 interface HomeViewProps extends SharedTrackHandlers {
-  featuredPlaylist: Playlist;
+  featuredPlaylist: Playlist | null;
   curatedPlaylists: Playlist[];
   quickPicks: Track[];
   historyTracks: Track[];
@@ -40,6 +40,7 @@ interface HomeViewProps extends SharedTrackHandlers {
   onOpenPlaylist: (playlist: Playlist) => void;
   onPlayPlaylist: (playlist: Playlist, shuffle?: boolean) => void;
   onSeeAllTracks: () => void;
+  onOpenSearch: () => void;
 }
 
 export function HomeView({
@@ -58,60 +59,71 @@ export function HomeView({
   onOpenPlaylist,
   onPlayPlaylist,
   onSeeAllTracks,
+  onOpenSearch,
 }: HomeViewProps) {
-  const featuredTracks = featuredPlaylist.trackIds
-    .map((id) => trackMap.get(id))
-    .filter((t): t is Track => Boolean(t));
+  const featuredTracks = featuredPlaylist
+    ? featuredPlaylist.trackIds
+        .map((id) => trackMap.get(id))
+        .filter((t): t is Track => Boolean(t))
+    : [];
+  const featuredHeroImage =
+    featuredPlaylist?.cover || featuredTracks[0]?.thumbnail || HERO_BANNER_IMAGE;
 
   return (
     <div className="space-y-10 pb-10">
       {/* Editorial Hero Spotlight */}
-      <section className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#121216]">
-        <div className="relative aspect-[4/3] min-h-[260px] w-full sm:aspect-[21/9] lg:aspect-[24/8]">
-          <ArtworkImage
-            src={HERO_BANNER_IMAGE}
-            alt="深夜の東京ハイウェイ"
-            accentColor="#B84A4A"
-            className="h-full w-full"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0B]/92 via-[#0A0A0B]/68 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0B]/85 via-transparent to-transparent" />
+      {featuredPlaylist && (
+        <section className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#121216]">
+          <div className="relative aspect-[4/3] min-h-[260px] w-full sm:aspect-[21/9] lg:aspect-[24/8]">
+            <ArtworkImage
+              src={featuredHeroImage}
+              alt={featuredPlaylist.title}
+              accentColor={featuredPlaylist.accentColor}
+              className="h-full w-full"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0A0A0B]/92 via-[#0A0A0B]/68 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0B]/85 via-transparent to-transparent" />
 
-          <div className="absolute inset-0 flex flex-col justify-end p-5 sm:justify-center sm:p-8 lg:max-w-2xl lg:p-10">
-            <div className="mb-2 flex items-center gap-2 text-xs text-[#D4D4D8]/85">
-              <span>エディトリアル・セレクション</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular">{featuredTracks.length}曲</span>
-            </div>
-            <h1
-              className="text-[22px] font-bold leading-tight tracking-tight text-white sm:text-4xl"
-              style={{ textWrap: 'balance', fontFamily: 'var(--font-display)' }}
-            >
-              {featuredPlaylist.title}
-            </h1>
-            <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-[#D4D4D8]">
-              {featuredPlaylist.description}
-            </p>
-            <div className="mt-5 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onPlayPlaylist(featuredPlaylist)}
-                className="flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-[#E83B3B] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#F24C4C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            <div className="absolute inset-0 flex flex-col justify-end p-5 sm:justify-center sm:p-8 lg:max-w-2xl lg:p-10">
+              <div className="mb-2 flex items-center gap-2 text-xs text-[#D4D4D8]/85">
+                <span>エディトリアル・セレクション</span>
+                <span aria-hidden="true">·</span>
+                <span>{featuredPlaylist.isCurated ? 'プリセット' : 'マイプレイリスト'}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular">{featuredTracks.length}曲</span>
+              </div>
+              <h1
+                className="text-[22px] font-bold leading-tight tracking-tight text-white sm:text-4xl"
+                style={{ textWrap: 'balance', fontFamily: 'var(--font-display)' }}
               >
-                <Play size={16} className="translate-x-[1px] fill-white" />
-                <span>今すぐ再生</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenPlaylist(featuredPlaylist)}
-                className="flex h-10 items-center whitespace-nowrap rounded-lg border border-white/[0.18] bg-black/35 px-4 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/[0.1]"
-              >
-                詳細を見る
-              </button>
+                {featuredPlaylist.title}
+              </h1>
+              <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-[#D4D4D8]">
+                {featuredPlaylist.description ||
+                  `${featuredTracks.length}曲を収録した${featuredPlaylist.isCurated ? 'プリセット' : 'マイ'}プレイリスト。`}
+              </p>
+              <div className="mt-5 flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={featuredTracks.length === 0}
+                  onClick={() => onPlayPlaylist(featuredPlaylist)}
+                  className="flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-[#E83B3B] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#F24C4C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-45"
+                >
+                  <Play size={16} className="translate-x-[1px] fill-white" />
+                  <span>今すぐ再生</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenPlaylist(featuredPlaylist)}
+                  className="flex h-10 items-center whitespace-nowrap rounded-lg border border-white/[0.18] bg-black/35 px-4 text-sm font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/[0.1]"
+                >
+                  詳細を見る
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Quick Picks */}
       <section>
@@ -119,37 +131,58 @@ export function HomeView({
           <h2 className="text-lg font-bold tracking-tight text-white lg:text-xl">
             クイックピック
           </h2>
-          <button
-            type="button"
-            onClick={onSeeAllTracks}
-            className="text-xs font-medium text-[#A1A1AA] transition-colors hover:text-white"
-          >
-            すべて見る ({quickPicks.length}曲)
-          </button>
+          {quickPicks.length > 0 && (
+            <button
+              type="button"
+              onClick={onSeeAllTracks}
+              className="text-xs font-medium text-[#A1A1AA] transition-colors hover:text-white"
+            >
+              すべて見る ({quickPicks.length}曲)
+            </button>
+          )}
         </div>
-        <div className="grid grid-cols-1 gap-x-6 gap-y-1 xl:grid-cols-2">
-          {quickPicks.slice(0, 8).map((track) => (
-            <TrackRow
-              key={track.id}
-              track={track}
-              showAlbum={false}
-              isCurrent={currentTrackId === track.id}
-              isPlaying={isPlaying}
-              isLiked={likedIds.includes(track.id)}
-              onPlay={(t) => onPlayTrack(t, quickPicks)}
-              onToggleLike={onToggleLike}
-              onAddToQueue={onAddToQueue}
-              onAddToPlaylist={onAddToPlaylist}
-            />
-          ))}
-        </div>
+        {quickPicks.length === 0 ? (
+          <div className="rounded-xl border border-white/[0.07] bg-[#121216] px-6 py-10 text-center">
+            <p className="text-sm font-medium text-white">
+              ピックアップできる楽曲がまだありません
+            </p>
+            <p className="mt-1.5 text-xs text-[#8E8E98]">
+              楽曲を再生・高評価するか、プレイリストに追加すると、ここからランダムに表示されます。
+            </p>
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-[#0A0A0B] transition-colors hover:bg-[#E4E4E7]"
+            >
+              <Search size={14} />
+              <span>楽曲を検索する</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-x-6 gap-y-1 xl:grid-cols-2">
+            {quickPicks.slice(0, 8).map((track) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                showAlbum={false}
+                isCurrent={currentTrackId === track.id}
+                isPlaying={isPlaying}
+                isLiked={likedIds.includes(track.id)}
+                onPlay={(t) => onPlayTrack(t, quickPicks)}
+                onToggleLike={onToggleLike}
+                onAddToQueue={onAddToQueue}
+                onAddToPlaylist={onAddToPlaylist}
+              />
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* Curated Mixes Grid */}
+      {/* Preset Playlists Grid */}
       <section>
         <div className="mb-4 flex items-baseline justify-between">
           <h2 className="text-lg font-bold tracking-tight text-white lg:text-xl">
-            おすすめのミックス
+            プリセットプレイリスト
           </h2>
           <span className="text-xs text-[#71717A] tabular">{curatedPlaylists.length}件</span>
         </div>
@@ -259,9 +292,14 @@ export function ExploreView({
         </div>
 
         {filteredTracks.length === 0 ? (
-          <p className="py-12 text-center text-sm text-[#71717A]">
-            該当する楽曲が見つかりませんでした。
-          </p>
+          <div className="rounded-xl border border-white/[0.07] bg-[#121216] px-6 py-12 text-center">
+            <p className="text-sm font-medium text-white">
+              条件に合う楽曲がまだありません
+            </p>
+            <p className="mt-1.5 text-xs text-[#8E8E98]">
+              検索から楽曲を再生・高評価したり、マイプレイリストに追加するとここに表示されます。
+            </p>
+          </div>
         ) : (
           <div className="space-y-0.5">
             {filteredTracks.map((track, idx) => (

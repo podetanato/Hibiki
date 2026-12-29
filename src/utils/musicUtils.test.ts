@@ -4,6 +4,7 @@ import {
   buildEducationSandboxPolicy,
   buildEducationUrlAtTime,
   buildLibraryBackup,
+  buildQuickPicksTracks,
   createYoutubeEducationEmbedUrl,
   createYoutubeNocookieEmbedUrl,
   extractYouTubeVideoId,
@@ -21,6 +22,7 @@ import {
   parseLrcLyrics,
   pickAutoPlayNextTrack,
   pickNextRelatedTrack,
+  pickRandomEditorialPlaylist,
   shouldUseNativeStream,
   validateGasProxyUrl,
   validateSafeEmbedUrl,
@@ -525,6 +527,158 @@ test('resolveAudibleTrackTimeSec locks clock to scheduled AudioBufferSource entr
   assert.ok(Math.abs(resolveAudibleTrackTimeSec(timeline, 25.05, 0) - 15.0) < 1e-6);
   assert.equal(resolveAudibleTrackTimeSec(timeline, 35.0, 0), 20);
 });
+
+test('pickRandomEditorialPlaylist defaults to 深夜の東京ハイウェイ when no user playlist exists and picks randomly among user playlists when present', () => {
+  const trackMap = new Map(sampleTracks.map((t) => [t.id, t]));
+  const presetPlaylists: Playlist[] = [
+    {
+      id: 'mix-tokyo-night',
+      title: '深夜の東京ハイウェイ',
+      description: '',
+      accentColor: '#B84A4A',
+      trackIds: ['t2'],
+      createdAt: 1,
+      updatedAt: 1,
+      isCurated: true,
+    },
+    {
+      id: 'preset-other',
+      title: 'Other Preset',
+      description: '',
+      accentColor: '#9E6B43',
+      trackIds: ['t1'],
+      createdAt: 2,
+      updatedAt: 2,
+      isCurated: true,
+    },
+  ];
+
+  // No user playlists -> always defaults to 深夜の東京ハイウェイ
+  for (let i = 1; i <= 10; i += 1) {
+    const picked = pickRandomEditorialPlaylist([], presetPlaylists, trackMap, i / 13);
+    assert.equal(picked?.id, 'mix-tokyo-night');
+  }
+
+  // With user playlists -> randomly picks only from playable user playlists
+  const userPlaylists: Playlist[] = [
+    {
+      id: 'user-pl-1',
+      title: 'My Mix 1',
+      description: '',
+      accentColor: '#E83B3B',
+      trackIds: ['t1'],
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'user-pl-2',
+      title: 'My Mix 2',
+      description: '',
+      accentColor: '#E83B3B',
+      trackIds: ['t2'],
+      createdAt: 2,
+      updatedAt: 2,
+    },
+    {
+      id: 'user-empty',
+      title: 'Empty Mix',
+      description: '',
+      accentColor: '#E83B3B',
+      trackIds: [],
+      createdAt: 3,
+      updatedAt: 3,
+    },
+  ];
+
+  const pickedIds = new Set<string>();
+  for (let i = 1; i <= 30; i += 1) {
+    const picked = pickRandomEditorialPlaylist(userPlaylists, presetPlaylists, trackMap, i / 37);
+    assert.ok(picked);
+    assert.notEqual(picked.id, 'mix-tokyo-night');
+    assert.notEqual(picked.id, 'preset-other');
+    assert.notEqual(picked.id, 'user-empty');
+    pickedIds.add(picked.id);
+  }
+  assert.equal(pickedIds.has('user-pl-1'), true);
+  assert.equal(pickedIds.has('user-pl-2'), true);
+});
+
+test('buildQuickPicksTracks combines liked, user playlists, and history without duplicates or preset tracks', () => {
+  const dupByVideoId: Track = {
+    ...sampleTracks[0],
+    id: 'yt-WpQCCB0Lpik',
+    source: 'youtube_music',
+  };
+  const extraHistory: Track = {
+    ...sampleTracks[1],
+    id: 'yt-LGs_vGt0MY8',
+    source: 'youtube_music',
+  };
+  const thirdTrack: Track = {
+    ...sampleTracks[2],
+    id: 'yt-third',
+    videoId: 'abc12345678',
+    source: 'youtube',
+  };
+
+  const trackMap = new Map<string, Track>([
+    [sampleTracks[0].id, sampleTracks[0]],
+    [dupByVideoId.id, dupByVideoId],
+    [extraHistory.id, extraHistory],
+    [thirdTrack.id, thirdTrack],
+  ]);
+
+  const userPlaylists: Playlist[] = [
+    {
+      id: 'user-pl',
+      title: 'Favorites',
+      description: '',
+      accentColor: '#E83B3B',
+      trackIds: [dupByVideoId.id, thirdTrack.id],
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'curated-ignored',
+      title: 'Preset',
+      description: '',
+      accentColor: '#B84A4A',
+      trackIds: ['t2'],
+      createdAt: 1,
+      updatedAt: 1,
+      isCurated: true,
+    },
+  ];
+
+  // Empty user sources -> returns empty (never falls back to pre-installed tracks)
+  assert.deepEqual(
+    buildQuickPicksTracks({
+      likedTracks: [],
+      userPlaylists: [userPlaylists[1]],
+      historyTracks: [],
+      trackMap,
+      seed: 0.42,
+    }),
+    []
+  );
+
+  // Overlapping tracks across liked + user playlist + history are strictly deduplicated
+  const picks = buildQuickPicksTracks({
+    likedTracks: [sampleTracks[0]],
+    userPlaylists,
+    historyTracks: [sampleTracks[0], dupByVideoId, extraHistory],
+    trackMap,
+    seed: 0.42,
+  });
+
+  assert.equal(picks.length, 3);
+  const uniqueVideoIds = new Set(picks.map((t) => t.videoId));
+  assert.equal(uniqueVideoIds.size, 3);
+  assert.equal(uniqueVideoIds.has(sampleTracks[0].videoId), true);
+  assert.equal(uniqueVideoIds.has(extraHistory.videoId), true);
+  assert.equal(uniqueVideoIds.has(thirdTrack.videoId), true);
+});
+
 
 
 

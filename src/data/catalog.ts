@@ -16,7 +16,8 @@ export const GENRES = [
   'アンビエント・チル',
 ] as const;
 
-export const CURATED_TRACKS: Track[] = [
+// Preset playlist entries used strictly to resolve CURATED_PLAYLISTS trackIds (never shown as pre-installed standalone tracks)
+export const PRESET_PLAYLIST_TRACKS: Track[] = [
   {
     id: 'cur-plastic-love',
     videoId: 'WpQCCB0Lpik',

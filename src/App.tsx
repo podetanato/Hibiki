@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CURATED_PLAYLISTS, CURATED_TRACKS } from './data/catalog';
+import { CURATED_PLAYLISTS, PRESET_PLAYLIST_TRACKS } from './data/catalog';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useYouTubePlayer } from './hooks/useYouTubePlayer';
 import {
@@ -30,6 +30,7 @@ import type {
 import { DEFAULT_EQ_SETTINGS, normalizeEqSettings } from './utils/equalizer';
 import {
   buildLibraryBackup,
+  buildQuickPicksTracks,
   extractYouTubeVideoId,
   filterTracks,
   getNextTrackIndex,
@@ -39,6 +40,7 @@ import {
   parseLrcLyrics,
   pickAutoPlayNextTrack,
   pickNextRelatedTrack,
+  pickRandomEditorialPlaylist,
 } from './utils/musicUtils';
 import { cancelBackgroundPrefetches, prefetchStream } from './utils/streamPrefetch';
 
@@ -69,9 +71,8 @@ export default function App() {
   const eqSettings = useMemo(() => normalizeEqSettings(rawEqSettings), [rawEqSettings]);
 
   // Live Playback State
-  const [queue, setQueue] = useState<Track[]>(CURATED_PLAYLISTS[0].trackIds
-    .map((id) => CURATED_TRACKS.find((t) => t.id === id))
-    .filter((t): t is Track => Boolean(t)));
+  const [queue, setQueue] = useState<Track[]>([]);
+  const [homeRandomSeed] = useState<number>(() => Math.random());
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -123,13 +124,59 @@ export default function App() {
 
   const trackMap = useMemo(() => {
     const map = new Map<string, Track>();
-    for (const t of CURATED_TRACKS) map.set(t.id, t);
+    for (const t of PRESET_PLAYLIST_TRACKS) map.set(t.id, t);
     for (const t of savedTracks) map.set(t.id, t);
     for (const t of historyTracks) map.set(t.id, t);
     for (const t of searchResults) map.set(t.id, t);
     for (const t of queue) map.set(t.id, t);
     return map;
   }, [savedTracks, historyTracks, searchResults, queue]);
+
+  const likedTracks = useMemo(
+    () => likedIds.map((id) => trackMap.get(id)).filter((t): t is Track => Boolean(t)),
+    [likedIds, trackMap]
+  );
+
+  const quickPicks = useMemo(
+    () =>
+      buildQuickPicksTracks({
+        likedTracks,
+        userPlaylists,
+        historyTracks,
+        trackMap,
+        seed: homeRandomSeed,
+        limit: 24,
+      }),
+    [likedTracks, userPlaylists, historyTracks, trackMap, homeRandomSeed]
+  );
+
+  const featuredPlaylist = useMemo(
+    () => pickRandomEditorialPlaylist(userPlaylists, CURATED_PLAYLISTS, trackMap, homeRandomSeed),
+    [userPlaylists, trackMap, homeRandomSeed]
+  );
+
+  const featuredPlaylistTracks = useMemo(
+    () =>
+      featuredPlaylist
+        ? featuredPlaylist.trackIds
+            .map((id) => trackMap.get(id))
+            .filter((t): t is Track => Boolean(t))
+        : [],
+    [featuredPlaylist, trackMap]
+  );
+
+  const userLibraryTracks = useMemo(
+    () =>
+      buildQuickPicksTracks({
+        likedTracks,
+        userPlaylists,
+        historyTracks,
+        trackMap,
+        seed: homeRandomSeed,
+        limit: 500,
+      }),
+    [likedTracks, userPlaylists, historyTracks, trackMap, homeRandomSeed]
+  );
 
   const rememberTrack = useCallback(
     (track: Track) => {
@@ -209,14 +256,14 @@ export default function App() {
       nextIdx !== null
         ? queue[nextIdx]
         : autoPlayNext && liveRelatedForRef.current === currentTrack.videoId && liveRelatedTracks.length > 0
-          ? pickNextRelatedTrack(currentTrack, queue, liveRelatedTracks, CURATED_TRACKS)
+          ? pickNextRelatedTrack(currentTrack, queue, liveRelatedTracks, userLibraryTracks)
           : null;
     if (!candidate || candidate.isLive || candidate.videoId === currentTrack.videoId) return;
     const timer = window.setTimeout(() => {
       prefetchStream(candidate.videoId, lowQualityMode);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [currentTrack, isPlaying, ytPlayer.buffering, queue, shuffle, repeatMode, autoPlayNext, liveRelatedTracks, lowQualityMode]);
+  }, [currentTrack, isPlaying, ytPlayer.buffering, queue, shuffle, repeatMode, autoPlayNext, liveRelatedTracks, userLibraryTracks, lowQualityMode]);
 
   // Sleep Timer
   useEffect(() => {
@@ -268,8 +315,19 @@ export default function App() {
 
   const handleTogglePlay = useCallback(() => {
     if (!currentTrack) {
-      const first = queue[0] || CURATED_TRACKS[0];
-      if (first) handlePlayTrack(first, queue.length > 0 ? queue : CURATED_TRACKS);
+      const fallbackPool =
+        queue.length > 0
+          ? queue
+          : quickPicks.length > 0
+            ? quickPicks
+            : featuredPlaylistTracks;
+      const first = fallbackPool[0];
+      if (first) {
+        handlePlayTrack(first, fallbackPool);
+      } else {
+        setActiveView('search');
+        showToast('再生する楽曲を検索してください');
+      }
       return;
     }
     if (isPlaying) {
@@ -279,7 +337,7 @@ export default function App() {
       ytPlayer.play();
       setIsPlaying(true);
     }
-  }, [currentTrack, isPlaying, queue, handlePlayTrack, ytPlayer]);
+  }, [currentTrack, isPlaying, queue, quickPicks, featuredPlaylistTracks, handlePlayTrack, ytPlayer, showToast]);
 
   const startAutoPlayTrack = useCallback(
     (nextAuto: Track) => {
@@ -316,7 +374,7 @@ export default function App() {
       if (nextIdx === null) {
         if (autoPlayNext) {
           if (currentTrack && liveRelatedForRef.current === currentTrack.videoId && liveRelatedTracks.length > 0) {
-            const picked = pickNextRelatedTrack(currentTrack, queue, liveRelatedTracks, CURATED_TRACKS);
+            const picked = pickNextRelatedTrack(currentTrack, queue, liveRelatedTracks, userLibraryTracks);
             if (picked) {
               startAutoPlayTrack(picked);
               return;
@@ -337,7 +395,7 @@ export default function App() {
                   liveRelatedForRef.current = snapshotTrack.videoId;
                   setLiveRelatedTracks(fetched);
                 }
-                const picked = pickNextRelatedTrack(snapshotTrack, snapshotQueue, fetched, CURATED_TRACKS);
+                const picked = pickNextRelatedTrack(snapshotTrack, snapshotQueue, fetched, userLibraryTracks);
                 if (picked) {
                   startAutoPlayTrack(picked);
                 } else {
@@ -345,7 +403,7 @@ export default function App() {
                 }
               })
               .catch(() => {
-                const fallback = pickAutoPlayNextTrack(snapshotTrack, snapshotQueue, CURATED_TRACKS);
+                const fallback = pickAutoPlayNextTrack(snapshotTrack, snapshotQueue, userLibraryTracks);
                 if (fallback) startAutoPlayTrack(fallback);
                 else setIsPlaying(false);
               })
@@ -355,7 +413,7 @@ export default function App() {
             return;
           }
 
-          const nextAuto = pickAutoPlayNextTrack(currentTrack, queue, CURATED_TRACKS);
+          const nextAuto = pickAutoPlayNextTrack(currentTrack, queue, userLibraryTracks);
           if (nextAuto) {
             startAutoPlayTrack(nextAuto);
             return;
@@ -389,6 +447,7 @@ export default function App() {
       repeatMode,
       autoPlayNext,
       liveRelatedTracks,
+      userLibraryTracks,
       startAutoPlayTrack,
       ytPlayer,
       setHistoryTracks,
@@ -438,8 +497,14 @@ export default function App() {
     backgroundPlay,
     onPlay: () => {
       if (!currentTrack) {
-        const first = queue[0] || CURATED_TRACKS[0];
-        if (first) handlePlayTrack(first, queue.length > 0 ? queue : CURATED_TRACKS);
+        const fallbackPool =
+          queue.length > 0
+            ? queue
+            : quickPicks.length > 0
+              ? quickPicks
+              : featuredPlaylistTracks;
+        const first = fallbackPool[0];
+        if (first) handlePlayTrack(first, fallbackPool);
         return;
       }
       ytPlayer.play();
@@ -659,15 +724,15 @@ export default function App() {
         // Fallback smoothly below
       }
 
-      // Fallback to local curated catalog filter
+      // Fallback to local user library filter
       setSearchResults([]);
-      const localHits = filterTracks(CURATED_TRACKS, q);
+      const localHits = filterTracks(userLibraryTracks, q);
       if (localHits.length > 0) {
-        setSearchNote('外部検索に接続できないため、収録カタログから一致する楽曲を表示しています。');
+        setSearchNote('外部検索に接続できないため、ライブラリから一致する楽曲を表示しています。');
       }
       setSearchLoading(false);
     },
-    [musicOnlySearch, setRecentSearches]
+    [musicOnlySearch, setRecentSearches, userLibraryTracks]
   );
 
   // Synced Lyrics Fetching
@@ -793,19 +858,14 @@ export default function App() {
   ]);
 
   // Derived lists
-  const likedTracks = useMemo(
-    () => likedIds.map((id) => trackMap.get(id)).filter((t): t is Track => Boolean(t)),
-    [likedIds, trackMap]
-  );
-
   const localSearchMatches = useMemo(
-    () => filterTracks(CURATED_TRACKS, submittedQuery),
-    [submittedQuery]
+    () => filterTracks(userLibraryTracks, submittedQuery),
+    [userLibraryTracks, submittedQuery]
   );
 
   const exploreTracks = useMemo(
-    () => filterTracks(CURATED_TRACKS, '', selectedGenre),
-    [selectedGenre]
+    () => filterTracks(userLibraryTracks, '', selectedGenre),
+    [userLibraryTracks, selectedGenre]
   );
 
   const activePlaylist = useMemo(
@@ -831,7 +891,7 @@ export default function App() {
         combined.push(t);
       }
     }
-    for (const t of CURATED_TRACKS) {
+    for (const t of userLibraryTracks) {
       if (
         !seen.has(t.videoId) &&
         (t.genre === currentTrack.genre || t.artist === currentTrack.artist)
@@ -841,7 +901,7 @@ export default function App() {
       }
     }
     return combined.slice(0, 12);
-  }, [currentTrack, liveRelatedTracks]);
+  }, [currentTrack, liveRelatedTracks, userLibraryTracks]);
 
   // Export / Import Library JSON
   const handleExportBackup = useCallback(() => {
@@ -924,9 +984,9 @@ export default function App() {
           <div className="mx-auto w-full max-w-[1320px]">
             {activeView === 'home' && (
               <HomeView
-                featuredPlaylist={CURATED_PLAYLISTS[0]}
+                featuredPlaylist={featuredPlaylist}
                 curatedPlaylists={CURATED_PLAYLISTS}
-                quickPicks={CURATED_TRACKS}
+                quickPicks={quickPicks}
                 historyTracks={historyTracks}
                 trackMap={trackMap}
                 currentTrackId={currentTrack?.id || null}
@@ -941,7 +1001,8 @@ export default function App() {
                   setActiveView('playlist');
                 }}
                 onPlayPlaylist={handlePlayPlaylist}
-                onSeeAllTracks={() => setActiveView('explore')}
+                onSeeAllTracks={() => setActiveView('library')}
+                onOpenSearch={() => setActiveView('search')}
               />
             )}
 
