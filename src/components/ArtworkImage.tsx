@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Disc3 } from 'lucide-react';
+import { useCachedArtworkSrc } from '../utils/artworkCache';
 
 interface ArtworkImageProps {
   src?: string;
@@ -18,13 +19,14 @@ export function ArtworkImage({
   imgClassName = '',
   iconSize = 24,
 }: ArtworkImageProps) {
+  const resolvedSrc = useCachedArtworkSrc(src);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+  }, [resolvedSrc, src]);
 
-  if (!src || failed) {
+  if (!resolvedSrc || failed) {
     return (
       <div
         className={`relative flex items-center justify-center overflow-hidden bg-[#EBEBEF] dark:bg-[#141418] ${className}`}
@@ -40,12 +42,12 @@ export function ArtworkImage({
   }
 
   const needsEdgeCrop =
-    src.includes('cover_city_pop_') || src.includes('cover_ambient_rain_');
+    Boolean(src) && (src!.includes('cover_city_pop_') || src!.includes('cover_ambient_rain_'));
 
   return (
     <div className={`relative overflow-hidden bg-[#EBEBEF] dark:bg-[#141418] ${className}`}>
       <img
-        src={src}
+        src={resolvedSrc}
         alt={alt}
         referrerPolicy="no-referrer"
         loading="lazy"

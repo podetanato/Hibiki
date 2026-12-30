@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="bgGrad" cx="35%" cy="25%" r="80%">
+      <stop offset="0%" stop-color="#232731" />
+      <stop offset="55%" stop-color="#13151B" />
+      <stop offset="100%" stop-color="#0B0C10" />
+    </radialGradient>
+    <linearGradient id="aluRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E5E9F0" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#8E97A8" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#3E4554" stop-opacity="0.9" />
+    </linearGradient>
+    <linearGradient id="accentDisc" x1="20%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#6FA0CE" />
+      <stop offset="55%" stop-color="#48749E" />
+      <stop offset="100%" stop-color="#2B4B6B" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+
+  <!-- Outer machined aluminum groove rings -->
+  <circle cx="256" cy="256" r="196" stroke="url(#aluRing)" stroke-width="3" stroke-opacity="0.45" />
+  <circle cx="256" cy="256" r="172" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5" />
+  <circle cx="256" cy="256" r="146" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1.5" />
+
+  <!-- Accent precision disc -->
+  <circle cx="256" cy="256" r="118" fill="url(#accentDisc)" />
+  <circle cx="256" cy="256" r="118" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="2" />
+
+  <!-- Crisp sound-wave / Hibiki mark -->
+  <rect x="193" y="232" width="14" height="48" rx="7" fill="#FFFFFF" fill-opacity="0.92" />
+  <rect x="221" y="206" width="14" height="100" rx="7" fill="#FFFFFF" />
+  <rect x="249" y="186" width="14" height="140" rx="7" fill="#FFFFFF" />
+  <rect x="277" y="214" width="14" height="84" rx="7" fill="#FFFFFF" fill-opacity="0.94" />
+  <rect x="305" y="238" width="14" height="36" rx="7" fill="#FFFFFF" fill-opacity="0.88" />
+</svg>

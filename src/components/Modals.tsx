@@ -1,7 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Check, Moon, Plus, Sliders, Sun, X } from 'lucide-react';
+import { Check, Moon, Plus, Sliders, Sun, Trash2, X } from 'lucide-react';
 import type { Playlist, Track } from '../types/music';
 import { validateGasProxyUrl } from '../utils/musicUtils';
+import { formatBytesCompact } from '../utils/offlineMath';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface CreatePlaylistModalProps {
   open: boolean;
@@ -324,7 +326,12 @@ interface PlaybackSettingsModalProps {
   musicOnlySearch: boolean;
   eqEnabled: boolean;
   theme?: 'light' | 'dark';
+  cachedPlaylistCount?: number;
+  cachedTrackCount?: number;
+  cachedAudioBytes?: number;
+  cachedArtworkCount?: number;
   onToggleTheme?: () => void;
+  onClearOfflineCache?: () => void;
   onClose: () => void;
   onGasProxyUrlChange: (url: string) => void;
   onAutoPlayNextChange: (val: boolean) => void;
@@ -390,7 +397,12 @@ export function PlaybackSettingsModal({
   musicOnlySearch,
   eqEnabled,
   theme = 'dark',
+  cachedPlaylistCount = 0,
+  cachedTrackCount = 0,
+  cachedAudioBytes = 0,
+  cachedArtworkCount = 0,
   onToggleTheme,
+  onClearOfflineCache,
   onClose,
   onGasProxyUrlChange,
   onAutoPlayNextChange,
@@ -542,6 +554,43 @@ export function PlaybackSettingsModal({
               <Sliders size={12} strokeWidth={1.6} />
               <span>イコライザを開く</span>
             </button>
+          </div>
+
+          {/* PWA & Offline Cache Storage Management */}
+          <div className="space-y-4 border-t border-black/[0.07] pt-5 dark:border-white/[0.08]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[12px] font-medium text-[#09090B] dark:text-[#F4F4F6]">
+                  オフラインキャッシュ (48k音声・ジャケ写)
+                </div>
+                <div className="font-mono text-[11px] text-[#52525B] tabular dark:text-[#A1A1AA]">
+                  プレイリスト {cachedPlaylistCount}件 · 音声 {cachedTrackCount}曲 ({formatBytesCompact(cachedAudioBytes)}) · ジャケ写 {cachedArtworkCount}枚
+                </div>
+              </div>
+              {onClearOfflineCache && (
+                <button
+                  type="button"
+                  disabled={cachedPlaylistCount === 0 && cachedTrackCount === 0 && cachedArtworkCount === 0}
+                  onClick={onClearOfflineCache}
+                  className="flex h-9 items-center gap-1.5 rounded-full border border-black/[0.14] px-3.5 text-[11px] font-medium text-[#09090B] transition-colors hover:border-[#09090B] hover:bg-black/[0.04] disabled:opacity-40 dark:border-white/[0.16] dark:text-[#F4F4F6] dark:hover:border-[#F4F4F6] dark:hover:bg-white/[0.06]"
+                >
+                  <Trash2 size={12} strokeWidth={1.7} />
+                  <span>キャッシュ消去</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-[12px] font-medium text-[#09090B] dark:text-[#F4F4F6]">
+                  アプリインストール (PWA)
+                </div>
+                <div className="font-gothic text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
+                  ホーム画面やデスクトップから独立アプリとして起動できます
+                </div>
+              </div>
+              <PWAInstallButton variant="settings" />
+            </div>
           </div>
 
           {/* Optional GAS Proxy URL */}

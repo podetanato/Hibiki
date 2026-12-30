@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useRef } from 'react';
-import { Heart, ListPlus, Pause, Play, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Heart, ListPlus, Pause, Play, Plus, Trash2 } from 'lucide-react';
 import type { Track } from '../types/music';
 import { formatDuration } from '../utils/musicUtils';
 import { isLowQualityDataSaverActive, prefetchStream } from '../utils/streamPrefetch';
@@ -13,6 +13,7 @@ interface TrackRowProps {
   isCurrent: boolean;
   isPlaying: boolean;
   isLiked: boolean;
+  isOfflineCached?: boolean;
   showAlbum?: boolean;
   onPlay: (track: Track) => void;
   onToggleLike: (track: Track) => void;
@@ -28,6 +29,7 @@ export function TrackRow({
   isCurrent,
   isPlaying,
   isLiked,
+  isOfflineCached = false,
   showAlbum = true,
   onPlay,
   onToggleLike,
@@ -167,9 +169,18 @@ export function TrackRow({
         </div>
       )}
 
-      {/* Duration */}
-      <div className="hidden w-14 text-right font-mono text-[11px] text-[#6C7380] dark:text-[#7C8494] tabular sm:block">
-        {formatDuration(track.durationSec, track.isLive)}
+      {/* Duration + Offline Cached Micro Badge */}
+      <div className="hidden w-16 items-center justify-end gap-1.5 font-mono text-[11px] text-[#6C7380] dark:text-[#7C8494] tabular sm:flex">
+        {isOfflineCached && (
+          <span
+            title="オフライン保存済み (48k)"
+            aria-label="オフライン保存済み"
+            className="text-[var(--hibiki-accent)]"
+          >
+            <CheckCircle2 size={12} strokeWidth={2.2} />
+          </span>
+        )}
+        <span>{formatDuration(track.durationSec, track.isLive)}</span>
       </div>
 
       {/* Circular Actions */}

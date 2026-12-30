@@ -1708,5 +1708,80 @@ export function createApiRouter(): express.Router {
     }
   });
 
+  router.get('/artwork', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const safeUrl = safeHttpsUrl(rawUrl);
+    if (!safeUrl || safeUrl.length > 2048) {
+      res.status(400).json({ error: '有効な画像URLを指定してください。' });
+      return;
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(safeUrl);
+    } catch {
+      res.status(400).json({ error: '無効なURLです。' });
+      return;
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    const allowedExact = new Set([
+      'i.ytimg.com',
+      'i1.ytimg.com',
+      'i2.ytimg.com',
+      'i3.ytimg.com',
+      'i4.ytimg.com',
+      'img.youtube.com',
+      's.ytimg.com',
+    ]);
+    const allowedSuffix =
+      (host.endsWith('.googleusercontent.com') && host.length > '.googleusercontent.com'.length) ||
+      (host.endsWith('.ggpht.com') && host.length > '.ggpht.com'.length);
+
+    if (parsed.username || parsed.password || (!allowedExact.has(host) && !allowedSuffix)) {
+      res.status(403).json({ error: '許可されていない画像ホストです。' });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const upstream = await fetch(parsed.toString(), {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'HibikiMusicPlayer/1.0',
+          Accept: 'image/*',
+        },
+      });
+      if (!upstream.ok) {
+        res.status(upstream.status).json({ error: 'アートワークを取得できませんでした。' });
+        return;
+      }
+      const contentType = (upstream.headers.get('content-type') || 'image/jpeg').toLowerCase();
+      if (!contentType.startsWith('image/')) {
+        res.status(415).json({ error: '画像以外のレスポンスです。' });
+        return;
+      }
+      const arr = await upstream.arrayBuffer();
+      const buf = Buffer.from(arr);
+      if (buf.length === 0 || buf.length > 5 * 1024 * 1024) {
+        res.status(502).json({ error: 'アートワークサイズが不正です。' });
+        return;
+      }
+      res.status(200);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', String(buf.length));
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.end(buf);
+    } catch {
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'アートワークの取得に失敗しました。' });
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+
   return router;
 }

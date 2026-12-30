@@ -44,6 +44,17 @@ import {
 } from './utils/musicUtils';
 import { cancelBackgroundPrefetches, prefetchStream } from './utils/streamPrefetch';
 import { getAccentContrastInk, parseHexRgb } from './utils/swipeGestures';
+import { getArtworkCacheCount } from './utils/artworkCache';
+import {
+  cancelPlaylistDownload,
+  clearAllOfflineCache,
+  downloadPlaylistOffline,
+  getCachedLyrics,
+  removePlaylistOffline,
+  saveCachedLyrics,
+  useOfflineCacheState,
+} from './utils/offlineCache';
+import { OfflineIndicator } from './components/PWAInstallButton';
 
 export default function App() {
   // Navigation & Views
@@ -125,12 +136,19 @@ export default function App() {
   // Toast Feedback
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const offlineCache = useOfflineCacheState();
+  const [artworkCacheCount, setArtworkCacheCount] = useState(0);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    void getArtworkCacheCount().then(setArtworkCacheCount);
+  }, [settingsOpen, offlineCache.cachedPlaylists, offlineCache.totalAudioBytes]);
 
   // Ref for search focus
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -238,6 +256,7 @@ export default function App() {
       return;
     }
     if (!isPlaying || ytPlayer.buffering) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (liveRelatedForRef.current === currentTrack.videoId) return;
     let cancelled = false;
     const vid = currentTrack.videoId;
@@ -262,6 +281,7 @@ export default function App() {
   // Automatically warm the next queued (or related autoplay) track ONLY after current track is playing smoothly
   useEffect(() => {
     if (!currentTrack || !isPlaying || ytPlayer.buffering || lowQualityMode) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const currentIndex = queue.findIndex((t) => t.id === currentTrack.id);
     const nextIdx =
       queue.length > 0 && !shuffle
@@ -397,6 +417,12 @@ export default function App() {
           }
 
           if (currentTrack && !autoPlayPendingRef.current) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+              const fallback = pickAutoPlayNextTrack(currentTrack, queue, userLibraryTracks);
+              if (fallback) startAutoPlayTrack(fallback);
+              else setIsPlaying(false);
+              return;
+            }
             autoPlayPendingRef.current = true;
             const snapshotTrack = currentTrack;
             const snapshotQueue = queue;
@@ -750,7 +776,7 @@ export default function App() {
     [musicOnlySearch, setRecentSearches, userLibraryTracks]
   );
 
-  // Synced Lyrics Fetching
+  // Synced Lyrics Fetching (with IndexedDB offline cache support)
   useEffect(() => {
     if (!currentTrack || (!nowPlayingOpen || nowPlayingTab !== 'lyrics')) return;
     let cancelled = false;
@@ -759,31 +785,51 @@ export default function App() {
     setLyricsLines([]);
     setPlainLyrics(null);
 
-    fetch(
-      `/api/lyrics?title=${encodeURIComponent(currentTrack.title)}&artist=${encodeURIComponent(currentTrack.artist)}`
-    )
-      .then((res) => res.json())
-      .then((data: LyricsResult) => {
-        if (cancelled) return;
-        if (data.syncedLyrics) {
-          const parsed = parseLrcLyrics(data.syncedLyrics);
-          if (parsed.length > 0) {
-            setLyricsLines(parsed);
-          } else {
-            setPlainLyrics(data.plainLyrics || data.syncedLyrics);
-          }
-        } else if (data.plainLyrics) {
-          setPlainLyrics(data.plainLyrics);
+    const applyLyricsResult = (data: LyricsResult) => {
+      if (data.syncedLyrics) {
+        const parsed = parseLrcLyrics(data.syncedLyrics);
+        if (parsed.length > 0) {
+          setLyricsLines(parsed);
         } else {
-          setLyricsNotFound(true);
+          setPlainLyrics(data.plainLyrics || data.syncedLyrics);
         }
-      })
-      .catch(() => {
-        if (!cancelled) setLyricsNotFound(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLyricsLoading(false);
-      });
+      } else if (data.plainLyrics) {
+        setPlainLyrics(data.plainLyrics);
+      } else {
+        setLyricsNotFound(true);
+      }
+    };
+
+    const loadLyrics = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const cached = await getCachedLyrics(currentTrack.title, currentTrack.artist);
+        if (cancelled) return;
+        if (cached) applyLyricsResult(cached);
+        else setLyricsNotFound(true);
+        return;
+      }
+
+      try {
+        const res = await fetch(
+          `/api/lyrics?title=${encodeURIComponent(currentTrack.title)}&artist=${encodeURIComponent(currentTrack.artist)}`
+        );
+        const data = (await res.json()) as LyricsResult;
+        if (cancelled) return;
+        if (data.found) {
+          void saveCachedLyrics(currentTrack.title, currentTrack.artist, data);
+        }
+        applyLyricsResult(data);
+      } catch {
+        const cached = await getCachedLyrics(currentTrack.title, currentTrack.artist);
+        if (cancelled) return;
+        if (cached) applyLyricsResult(cached);
+        else setLyricsNotFound(true);
+      }
+    };
+
+    void loadLyrics().finally(() => {
+      if (!cancelled) setLyricsLoading(false);
+    });
 
     return () => {
       cancelled = true;
@@ -1020,6 +1066,8 @@ export default function App() {
                 quickPicks={quickPicks}
                 historyTracks={historyTracks}
                 trackMap={trackMap}
+                cachedPlaylists={offlineCache.cachedPlaylists}
+                cachedVideoIds={offlineCache.cachedVideoIds}
                 currentTrackId={currentTrack?.id || null}
                 isPlaying={isPlaying}
                 likedIds={likedIds}
@@ -1042,6 +1090,8 @@ export default function App() {
                 onSelectGenre={setSelectedGenre}
                 filteredTracks={exploreTracks}
                 curatedPlaylists={CURATED_PLAYLISTS}
+                cachedPlaylists={offlineCache.cachedPlaylists}
+                cachedVideoIds={offlineCache.cachedVideoIds}
                 currentTrackId={currentTrack?.id || null}
                 isPlaying={isPlaying}
                 likedIds={likedIds}
@@ -1091,6 +1141,8 @@ export default function App() {
                 likedTracks={likedTracks}
                 userPlaylists={userPlaylists}
                 historyTracks={historyTracks}
+                cachedPlaylists={offlineCache.cachedPlaylists}
+                cachedVideoIds={offlineCache.cachedVideoIds}
                 currentTrackId={currentTrack?.id || null}
                 isPlaying={isPlaying}
                 likedIds={likedIds}
@@ -1146,6 +1198,36 @@ export default function App() {
                 <PlaylistDetailView
                   playlist={activePlaylist}
                   tracks={activePlaylistTracks}
+                  offlineRecord={offlineCache.cachedPlaylists[activePlaylist.id] || null}
+                  downloadProgress={
+                    offlineCache.activeDownload?.playlistId === activePlaylist.id
+                      ? offlineCache.activeDownload
+                      : null
+                  }
+                  anotherDownloadActive={Boolean(
+                    offlineCache.activeDownload &&
+                      offlineCache.activeDownload.playlistId !== activePlaylist.id
+                  )}
+                  cachedVideoIds={offlineCache.cachedVideoIds}
+                  onDownloadOffline={() => {
+                    void downloadPlaylistOffline(activePlaylist, activePlaylistTracks).then((res) => {
+                      if (res.cancelled) {
+                        showToast('オフライン保存を中止しました');
+                      } else if (res.ok) {
+                        showToast(
+                          `「${activePlaylist.title}」(${res.savedTracks}曲・48k) をオフライン保存しました`
+                        );
+                      } else {
+                        showToast(res.error || 'オフライン保存に失敗しました');
+                      }
+                    });
+                  }}
+                  onCancelDownload={() => cancelPlaylistDownload(activePlaylist.id)}
+                  onRemoveOffline={() => {
+                    void removePlaylistOffline(activePlaylist.id).then(() => {
+                      showToast(`「${activePlaylist.title}」のオフラインキャッシュを削除しました`);
+                    });
+                  }}
                   currentTrackId={currentTrack?.id || null}
                   isPlaying={isPlaying}
                   likedIds={likedIds}
@@ -1332,7 +1414,17 @@ export default function App() {
         musicOnlySearch={musicOnlySearch}
         eqEnabled={eqSettings.enabled}
         theme={theme}
+        cachedPlaylistCount={Object.keys(offlineCache.cachedPlaylists).length}
+        cachedTrackCount={offlineCache.cachedVideoIds.size}
+        cachedAudioBytes={offlineCache.totalAudioBytes}
+        cachedArtworkCount={artworkCacheCount}
         onToggleTheme={handleToggleTheme}
+        onClearOfflineCache={() => {
+          void clearAllOfflineCache().then(() => {
+            setArtworkCacheCount(0);
+            showToast('オフラインキャッシュをすべて消去しました');
+          });
+        }}
         onClose={() => setSettingsOpen(false)}
         onGasProxyUrlChange={setGasProxyUrl}
         onAutoPlayNextChange={setAutoPlayNext}
@@ -1355,12 +1447,15 @@ export default function App() {
         }}
       />
 
+      {/* Offline Connectivity Indicator */}
+      <OfflineIndicator />
+
       {/* Minimal Toast Notification */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="mono-toast-enter alu-sheet fixed bottom-[144px] left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-[12px] font-medium tracking-[0.02em] text-[#101216] dark:text-[#F4F6F9] lg:bottom-[104px]"
+          className="mono-toast-enter alu-sheet fixed bottom-[144px] left-1/2 z-30 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full px-5 py-2.5 text-center text-[12px] font-medium tracking-[0.02em] text-[#101216] dark:text-[#F4F6F9] lg:bottom-[104px]"
         >
           {toast}
         </div>

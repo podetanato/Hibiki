@@ -1,10 +1,13 @@
 import { useMemo, useRef } from 'react';
 import type { ChangeEvent, CSSProperties } from 'react';
 import {
+  ArrowDownToLine,
   ArrowRight,
+  Check,
   Download,
   Heart,
   Keyboard,
+  Loader2,
   Pencil,
   Play,
   Plus,
@@ -14,10 +17,13 @@ import {
   SlidersHorizontal,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { GENRES, SEARCH_SUGGESTIONS } from '../data/catalog';
 import type { LibraryTab, Playlist, Track } from '../types/music';
 import { formatTotalDurationJa, getTotalDurationSec } from '../utils/musicUtils';
+import type { OfflinePlaylistRecord, PlaylistDownloadProgress } from '../utils/offlineCache';
+import { computeDownloadProgress, formatBytesCompact } from '../utils/offlineMath';
 import { useArtworkAccent } from '../hooks/useArtworkAccent';
 import { ArtworkImage } from './ArtworkImage';
 import { PlaylistCard } from './PlaylistCard';
@@ -42,6 +48,8 @@ interface HomeViewProps extends SharedTrackHandlers {
   quickPicks: Track[];
   historyTracks: Track[];
   trackMap: Map<string, Track>;
+  cachedPlaylists?: Record<string, OfflinePlaylistRecord>;
+  cachedVideoIds?: Set<string>;
   onOpenPlaylist: (playlist: Playlist) => void;
   onPlayPlaylist: (playlist: Playlist, shuffle?: boolean) => void;
   onSeeAllTracks: () => void;
@@ -54,6 +62,8 @@ export function HomeView({
   quickPicks,
   historyTracks,
   trackMap,
+  cachedPlaylists,
+  cachedVideoIds,
   currentTrackId,
   isPlaying,
   likedIds,
@@ -211,6 +221,7 @@ export function HomeView({
                 playlist={pl}
                 staggerIndex={idx}
                 trackCount={pl.trackIds.length}
+                isOfflineCached={Boolean(cachedPlaylists?.[pl.id])}
                 onOpen={onOpenPlaylist}
                 onPlayAll={(p) => onPlayPlaylist(p)}
               />
@@ -245,6 +256,7 @@ export function HomeView({
                   playlist={pl}
                   staggerIndex={idx}
                   trackCount={pl.trackIds.length}
+                  isOfflineCached={Boolean(cachedPlaylists?.[pl.id])}
                   onOpen={onOpenPlaylist}
                   onPlayAll={(p) => onPlayPlaylist(p)}
                 />
@@ -284,6 +296,7 @@ export function HomeView({
                   isCurrent={currentTrackId === track.id}
                   isPlaying={isPlaying}
                   isLiked={likedIds.includes(track.id)}
+                  isOfflineCached={Boolean(cachedVideoIds?.has(track.videoId))}
                   onPlay={(t) => onPlayTrack(t, quickPicks)}
                   onToggleLike={onToggleLike}
                   onAddToQueue={onAddToQueue}
@@ -319,6 +332,7 @@ export function HomeView({
                 isCurrent={currentTrackId === track.id}
                 isPlaying={isPlaying}
                 isLiked={likedIds.includes(track.id)}
+                isOfflineCached={Boolean(cachedVideoIds?.has(track.videoId))}
                 onPlay={(t) => onPlayTrack(t, historyTracks)}
                 onToggleLike={onToggleLike}
                 onAddToQueue={onAddToQueue}
@@ -339,6 +353,8 @@ interface ExploreViewProps extends SharedTrackHandlers {
   onSelectGenre: (genre: string) => void;
   filteredTracks: Track[];
   curatedPlaylists: Playlist[];
+  cachedPlaylists?: Record<string, OfflinePlaylistRecord>;
+  cachedVideoIds?: Set<string>;
   onOpenPlaylist: (playlist: Playlist) => void;
   onPlayPlaylist: (playlist: Playlist) => void;
 }
@@ -348,6 +364,8 @@ export function ExploreView({
   onSelectGenre,
   filteredTracks,
   curatedPlaylists,
+  cachedPlaylists,
+  cachedVideoIds,
   currentTrackId,
   isPlaying,
   likedIds,
@@ -415,6 +433,7 @@ export function ExploreView({
                 isCurrent={currentTrackId === track.id}
                 isPlaying={isPlaying}
                 isLiked={likedIds.includes(track.id)}
+                isOfflineCached={Boolean(cachedVideoIds?.has(track.videoId))}
                 onPlay={(t) => onPlayTrack(t, filteredTracks)}
                 onToggleLike={onToggleLike}
                 onAddToQueue={onAddToQueue}
@@ -437,6 +456,7 @@ export function ExploreView({
               playlist={pl}
               staggerIndex={idx}
               trackCount={pl.trackIds.length}
+              isOfflineCached={Boolean(cachedPlaylists?.[pl.id])}
               onOpen={onOpenPlaylist}
               onPlayAll={(p) => onPlayPlaylist(p)}
             />
@@ -632,6 +652,8 @@ interface LibraryViewProps extends SharedTrackHandlers {
   likedTracks: Track[];
   userPlaylists: Playlist[];
   historyTracks: Track[];
+  cachedPlaylists?: Record<string, OfflinePlaylistRecord>;
+  cachedVideoIds?: Set<string>;
   onCreatePlaylist: () => void;
   onOpenPlaylist: (playlist: Playlist) => void;
   onPlayPlaylist: (playlist: Playlist) => void;
@@ -649,6 +671,8 @@ export function LibraryView({
   likedTracks,
   userPlaylists,
   historyTracks,
+  cachedPlaylists,
+  cachedVideoIds,
   currentTrackId,
   isPlaying,
   likedIds,
@@ -789,6 +813,7 @@ export function LibraryView({
                   isCurrent={currentTrackId === track.id}
                   isPlaying={isPlaying}
                   isLiked={true}
+                  isOfflineCached={Boolean(cachedVideoIds?.has(track.videoId))}
                   onPlay={(t) => onPlayTrack(t, likedTracks)}
                   onToggleLike={onToggleLike}
                   onAddToQueue={onAddToQueue}
@@ -827,6 +852,7 @@ export function LibraryView({
                   playlist={pl}
                   staggerIndex={idx}
                   trackCount={pl.trackIds.length}
+                  isOfflineCached={Boolean(cachedPlaylists?.[pl.id])}
                   onOpen={onOpenPlaylist}
                   onPlayAll={(p) => onPlayPlaylist(p)}
                 />
@@ -867,6 +893,7 @@ export function LibraryView({
                     isCurrent={currentTrackId === track.id}
                     isPlaying={isPlaying}
                     isLiked={likedIds.includes(track.id)}
+                    isOfflineCached={Boolean(cachedVideoIds?.has(track.videoId))}
                     onPlay={(t) => onPlayTrack(t, historyTracks)}
                     onToggleLike={onToggleLike}
                     onAddToQueue={onAddToQueue}
@@ -887,6 +914,13 @@ export function LibraryView({
 interface PlaylistDetailViewProps extends SharedTrackHandlers {
   playlist: Playlist;
   tracks: Track[];
+  offlineRecord?: OfflinePlaylistRecord | null;
+  downloadProgress?: PlaylistDownloadProgress | null;
+  anotherDownloadActive?: boolean;
+  cachedVideoIds?: Set<string>;
+  onDownloadOffline?: () => void;
+  onCancelDownload?: () => void;
+  onRemoveOffline?: () => void;
   onPlayAll: (shuffle?: boolean) => void;
   onEditPlaylist?: () => void;
   onDeletePlaylist?: () => void;
@@ -896,6 +930,13 @@ interface PlaylistDetailViewProps extends SharedTrackHandlers {
 export function PlaylistDetailView({
   playlist,
   tracks,
+  offlineRecord = null,
+  downloadProgress = null,
+  anotherDownloadActive = false,
+  cachedVideoIds,
+  onDownloadOffline,
+  onCancelDownload,
+  onRemoveOffline,
   currentTrackId,
   isPlaying,
   likedIds,
@@ -911,6 +952,9 @@ export function PlaylistDetailView({
   const totalSec = getTotalDurationSec(tracks);
   const coverSrc = playlist.cover || tracks[0]?.thumbnail;
   const coverAccent = useArtworkAccent(coverSrc, playlist.accentColor || '#48749E');
+  const progressPct = downloadProgress
+    ? computeDownloadProgress(downloadProgress.completedTracks, downloadProgress.totalTracks)
+    : 0;
 
   return (
     <div className="space-y-8 pb-14">
@@ -938,7 +982,7 @@ export function PlaylistDetailView({
             </div>
           </div>
 
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 flex-1 sm:w-auto">
             <div className="font-gothic inline-flex items-center gap-2 text-[11px] font-medium tracking-[0.06em] text-[#4E5460] dark:text-[#A6ADBB]">
               <span
                 aria-hidden="true"
@@ -958,12 +1002,21 @@ export function PlaylistDetailView({
                 {playlist.description}
               </p>
             )}
-            <div className="mt-3 flex items-center justify-center gap-2 font-mono text-[12px] text-[#6C7380] tabular dark:text-[#7C8494] sm:justify-start">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 font-mono text-[12px] text-[#6C7380] tabular dark:text-[#7C8494] sm:justify-start">
               <span>{tracks.length}曲</span>
               {totalSec > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span>約{formatTotalDurationJa(totalSec)}</span>
+                </>
+              )}
+              {offlineRecord && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 text-[var(--hibiki-accent)]">
+                    <Check size={12} strokeWidth={2.5} />
+                    <span>48k保存済 ({formatBytesCompact(offlineRecord.totalAudioBytes)})</span>
+                  </span>
                 </>
               )}
             </div>
@@ -987,6 +1040,55 @@ export function PlaylistDetailView({
                 <Shuffle size={14} />
                 <span>シャッフル</span>
               </button>
+
+              {downloadProgress ? (
+                <div className="alu-circle-btn flex h-11 items-center gap-2.5 rounded-full px-4 text-[12px] font-medium text-[#101216] dark:text-white">
+                  <Loader2 size={14} className="animate-spin text-[var(--hibiki-accent)]" />
+                  <span className="font-mono tabular">
+                    48k保存中 {downloadProgress.completedTracks}/{downloadProgress.totalTracks} ({progressPct}%)
+                  </span>
+                  {onCancelDownload && (
+                    <button
+                      type="button"
+                      onClick={onCancelDownload}
+                      aria-label="オフライン保存を中止"
+                      title="中止"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[#6C7380] transition-colors hover:bg-black/[0.08] hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:bg-white/[0.12] dark:hover:text-white"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              ) : offlineRecord ? (
+                <div className="alu-circle-btn inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-4 text-[12px] font-semibold text-[var(--hibiki-accent)]">
+                  <Check size={14} strokeWidth={2.5} />
+                  <span>オフライン保存済 (48k)</span>
+                  {onRemoveOffline && (
+                    <button
+                      type="button"
+                      onClick={onRemoveOffline}
+                      aria-label="このプレイリストのオフラインキャッシュを削除"
+                      title="オフラインキャッシュを削除"
+                      className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full text-[#6C7380] transition-colors hover:bg-black/[0.08] hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:bg-white/[0.12] dark:hover:text-white"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                onDownloadOffline && (
+                  <button
+                    type="button"
+                    disabled={tracks.length === 0 || anotherDownloadActive}
+                    onClick={onDownloadOffline}
+                    aria-label="プレイリストを48k音質とジャケ写でオフライン保存"
+                    className="alu-circle-btn flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-5 text-[12px] font-medium text-[#101216] transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-40 dark:text-white"
+                  >
+                    <ArrowDownToLine size={14} className="text-[var(--hibiki-accent)]" />
+                    <span>オフライン保存 (48k)</span>
+                  </button>
+                )
+              )}
 
               {!playlist.isCurated && onEditPlaylist && (
                 <button
@@ -1033,6 +1135,7 @@ export function PlaylistDetailView({
                 isCurrent={currentTrackId === track.id}
                 isPlaying={isPlaying}
                 isLiked={likedIds.includes(track.id)}
+                isOfflineCached={Boolean(cachedVideoIds?.has(track.videoId))}
                 onPlay={(t) => onPlayTrack(t, tracks)}
                 onToggleLike={onToggleLike}
                 onAddToQueue={onAddToQueue}

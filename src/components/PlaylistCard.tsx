@@ -1,5 +1,5 @@
 import { type CSSProperties } from 'react';
-import { Play } from 'lucide-react';
+import { Check, Play } from 'lucide-react';
 import type { Playlist } from '../types/music';
 import { ArtworkImage } from './ArtworkImage';
 
@@ -8,6 +8,7 @@ interface PlaylistCardProps {
   trackCount: number;
   staggerIndex?: number;
   featured?: boolean;
+  isOfflineCached?: boolean;
   onOpen: (playlist: Playlist) => void;
   onPlayAll: (playlist: Playlist) => void;
 }
@@ -20,6 +21,7 @@ export function PlaylistCard({
   playlist,
   trackCount,
   staggerIndex = 0,
+  isOfflineCached = false,
   onOpen,
   onPlayAll,
 }: PlaylistCardProps) {
@@ -60,6 +62,17 @@ export function PlaylistCard({
             />
           </button>
         </div>
+
+        {/* Offline Cached Indicator */}
+        {isOfflineCached && (
+          <span
+            title="オフライン保存済み (48k)"
+            aria-label="オフライン保存済み"
+            className="alu-accent-btn pointer-events-none absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full shadow-md"
+          >
+            <Check size={12} strokeWidth={2.6} />
+          </span>
+        )}
 
         {/* Circular Floating Accent Play Button */}
         <button

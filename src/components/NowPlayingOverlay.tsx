@@ -30,6 +30,7 @@ import {
   rubberBandOffset,
   type SwipeAxis,
 } from '../utils/swipeGestures';
+import { useCachedArtworkSrc } from '../utils/artworkCache';
 import { ArtworkImage } from './ArtworkImage';
 import { AudioEqualizerBars } from './AudioEqualizerBars';
 
@@ -138,6 +139,7 @@ export function NowPlayingOverlay({
   const lyricsContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const scrollStageRef = useRef<HTMLDivElement | null>(null);
+  const cachedBgArtwork = useCachedArtworkSrc(track?.thumbnail);
   const activeLyricIndex = findActiveLyricIndex(lyricsLines, currentTimeSec);
 
   // Gesture state:
@@ -310,9 +312,9 @@ export function NowPlayingOverlay({
     >
       {/* Subtle static ambient accent + artwork wash (zero fake visualizer animations) */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        {track.thumbnail && (
+        {cachedBgArtwork && (
           <img
-            src={track.thumbnail}
+            src={cachedBgArtwork}
             alt=""
             className="h-full w-full scale-125 object-cover opacity-[0.09] blur-[120px] saturate-150 dark:opacity-[0.2]"
           />

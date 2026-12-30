@@ -7,6 +7,7 @@ import {
   type Fmp4Segment,
 } from './fmp4Index';
 import { ensureWebAudioEqTarget, resumeLiveEqContext, setLiveEqPlayingIntent } from './webAudioEq';
+import { hasOfflineAudio, readOfflineAudioRange } from './offlineCache';
 
 const INITIAL_PROBE_BYTES = 192 * 1024;
 const TARGET_DECODED_AHEAD_SEC = 40;
@@ -663,19 +664,36 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
     }
   };
 
+  const shouldPreferOfflineCache = () =>
+    hasOfflineAudio(videoId) &&
+    (kind === 'audiolow' || (typeof navigator !== 'undefined' && navigator.onLine === false));
+
   const fetchChunkBytes = async (
     start: number,
     end: number,
     signal: AbortSignal
   ): Promise<{ bytes: Uint8Array; contentType: string; totalLength: number }> => {
+    if (shouldPreferOfflineCache()) {
+      const offline = await readOfflineAudioRange(videoId, start, end);
+      if (offline) return offline;
+    }
     const url = `/api/chunk?videoId=${encodeURIComponent(videoId)}&kind=${kind}&start=${start}&end=${end}`;
-    const res = await fetch(url, { signal });
-    if (!res.ok) throw new Error(`chunk ${res.status}`);
-    const contentType = res.headers.get('content-type') || 'audio/mp4';
-    const totalLengthRaw = Number(res.headers.get('x-hibiki-total-length') || '0');
-    const totalLength = Number.isFinite(totalLengthRaw) && totalLengthRaw > 0 ? totalLengthRaw : 0;
-    const arr = await res.arrayBuffer();
-    return { bytes: new Uint8Array(arr), contentType, totalLength };
+    try {
+      const res = await fetch(url, { signal });
+      if (!res.ok) throw new Error(`chunk ${res.status}`);
+      const contentType = res.headers.get('content-type') || 'audio/mp4';
+      const totalLengthRaw = Number(res.headers.get('x-hibiki-total-length') || '0');
+      const totalLength = Number.isFinite(totalLengthRaw) && totalLengthRaw > 0 ? totalLengthRaw : 0;
+      const arr = await res.arrayBuffer();
+      return { bytes: new Uint8Array(arr), contentType, totalLength };
+    } catch (err: unknown) {
+      const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
+      if (name !== 'AbortError' && hasOfflineAudio(videoId)) {
+        const offline = await readOfflineAudioRange(videoId, start, end);
+        if (offline) return offline;
+      }
+      throw err;
+    }
   };
 
   const pumpNextBatch = async () => {
@@ -821,7 +839,72 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
   const startInitialProbe = async () => {
     const controller = new AbortController();
     activeAbortController = controller;
+
+    const handleParsedProbe = async (
+      snapshot: Uint8Array,
+      doneStream: boolean,
+      contentType: string,
+      totalLength: number
+    ) => {
+      if (destroyed) return true;
+      const candidate = parseFmp4Index(snapshot, totalLength);
+      if (!candidate || candidate.segments.length === 0) return false;
+
+      if (!index) {
+        const mime = detectMp4AudioMime(contentType, kind, snapshot);
+        if (!mime) {
+          onError();
+          return true;
+        }
+        index = candidate;
+        initBytes = snapshot.slice(0, candidate.initEnd);
+        onDurationKnown(candidate.totalDurationSec);
+      }
+
+      const targetStartIdx =
+        initialStartSec > 0.5 ? findSegmentIndexForTime(candidate.segments, initialStartSec) : 0;
+      if (targetStartIdx > 0) {
+        nextSegmentIdx = targetStartIdx;
+        return true;
+      }
+
+      const seg0 = candidate.segments[0];
+      if (snapshot.length >= seg0.end) {
+        rawSegments.set(0, snapshot.slice(seg0.offset, seg0.end));
+        nextSegmentIdx = 1;
+        if (snapshot.length > seg0.end) {
+          leftoverStart = seg0.end;
+          leftoverBytes = snapshot.slice(seg0.end);
+        }
+        await decodeSegment(0);
+        return true;
+      }
+
+      if (doneStream) {
+        onError();
+        return true;
+      }
+      return false;
+    };
+
     try {
+      if (shouldPreferOfflineCache()) {
+        const offline = await readOfflineAudioRange(videoId, 0, INITIAL_PROBE_BYTES - 1);
+        if (offline) {
+          const handled = await handleParsedProbe(
+            offline.bytes,
+            true,
+            offline.contentType,
+            offline.totalLength
+          );
+          if (handled && !destroyed) {
+            startTicker();
+            void pumpNextBatch();
+            return;
+          }
+        }
+      }
+
       const url = `/api/chunk?videoId=${encodeURIComponent(videoId)}&kind=${kind}&start=0&end=${INITIAL_PROBE_BYTES - 1}`;
       const res = await fetch(url, { signal: controller.signal });
       if (!res.ok) throw new Error(`initial chunk ${res.status}`);
@@ -829,51 +912,9 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
       const totalLengthRaw = Number(res.headers.get('x-hibiki-total-length') || '0');
       const totalLength = Number.isFinite(totalLengthRaw) && totalLengthRaw > 0 ? totalLengthRaw : 0;
 
-      const handleParsedProbe = async (snapshot: Uint8Array, doneStream: boolean) => {
-        if (destroyed) return true;
-        const candidate = parseFmp4Index(snapshot, totalLength);
-        if (!candidate || candidate.segments.length === 0) return false;
-
-        if (!index) {
-          const mime = detectMp4AudioMime(contentType, kind, snapshot);
-          if (!mime) {
-            onError();
-            return true;
-          }
-          index = candidate;
-          initBytes = snapshot.slice(0, candidate.initEnd);
-          onDurationKnown(candidate.totalDurationSec);
-        }
-
-        const targetStartIdx =
-          initialStartSec > 0.5 ? findSegmentIndexForTime(candidate.segments, initialStartSec) : 0;
-        if (targetStartIdx > 0) {
-          nextSegmentIdx = targetStartIdx;
-          return true;
-        }
-
-        const seg0 = candidate.segments[0];
-        if (snapshot.length >= seg0.end) {
-          rawSegments.set(0, snapshot.slice(seg0.offset, seg0.end));
-          nextSegmentIdx = 1;
-          if (snapshot.length > seg0.end) {
-            leftoverStart = seg0.end;
-            leftoverBytes = snapshot.slice(seg0.end);
-          }
-          await decodeSegment(0);
-          return true;
-        }
-
-        if (doneStream) {
-          onError();
-          return true;
-        }
-        return false;
-      };
-
       if (!res.body) {
         const buf = new Uint8Array(await res.arrayBuffer());
-        const handled = await handleParsedProbe(buf, true);
+        const handled = await handleParsedProbe(buf, true, contentType, totalLength);
         if (!handled && !destroyed) onError();
       } else {
         const reader = res.body.getReader();
@@ -893,7 +934,7 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
           }
           if (totalReceived >= 1024) {
             const snapshot = concatUint8List(chunks);
-            finishedProbe = await handleParsedProbe(snapshot, done);
+            finishedProbe = await handleParsedProbe(snapshot, done, contentType, totalLength);
             if (finishedProbe) {
               await reader.cancel().catch(() => {});
               break;
@@ -902,7 +943,7 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
           if (done) {
             if (!finishedProbe && !destroyed) {
               const finalSnap = concatUint8List(chunks);
-              const ok = await handleParsedProbe(finalSnap, true);
+              const ok = await handleParsedProbe(finalSnap, true, contentType, totalLength);
               if (!ok && !destroyed) onError();
             }
             break;
@@ -923,6 +964,22 @@ export function createWebAudioFmp4Controller(opts: WebAudioFmp4Options): WebAudi
         return;
       }
       if (name === 'AbortError') return;
+      if (hasOfflineAudio(videoId)) {
+        const offline = await readOfflineAudioRange(videoId, 0, INITIAL_PROBE_BYTES - 1);
+        if (offline) {
+          const handled = await handleParsedProbe(
+            offline.bytes,
+            true,
+            offline.contentType,
+            offline.totalLength
+          );
+          if (handled && !destroyed) {
+            startTicker();
+            void pumpNextBatch();
+            return;
+          }
+        }
+      }
       onError();
     }
   };

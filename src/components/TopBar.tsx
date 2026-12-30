@@ -2,6 +2,7 @@ import { type FormEvent, type RefObject, useEffect, useRef, useState } from 'rea
 import { Disc3, Moon, Plus, Search, Settings, Sun, X } from 'lucide-react';
 import type { ViewId } from '../types/music';
 import { AudioEqualizerBars } from './AudioEqualizerBars';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   activeView: ViewId;
@@ -161,6 +162,8 @@ export function TopBar({
             )
           )}
         </form>
+
+        <PWAInstallButton variant="topbar" />
 
         <button
           type="button"

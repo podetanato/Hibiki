@@ -20,6 +20,11 @@ import {
   createWebAudioFmp4Controller,
   type WebAudioFmp4Controller,
 } from '../utils/webAudioFmp4Player';
+import {
+  ensureOfflineIndexLoaded,
+  getOfflineAudioRecord,
+  hasOfflineAudio,
+} from '../utils/offlineCache';
 
 export interface BufferedRange {
   start: number;
@@ -105,6 +110,11 @@ export function useYouTubePlayer({
   const mseControllerRef = useRef<MseController | null>(null);
   const webAudioControllerRef = useRef<WebAudioFmp4Controller | null>(null);
   const usingMseRef = useRef(false);
+  const offlineBlobUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    ensureOfflineIndexLoaded();
+  }, []);
 
   const onEndedRef = useRef(onEnded);
   const onPlayingChangeRef = useRef(onPlayingChange);
@@ -368,8 +378,11 @@ export function useYouTubePlayer({
     }
   }, [playbackRate]);
 
-  // Warm the server-side first audio chunk & resolved upstream URL
+  // Warm the server-side first audio chunk & resolved upstream URL (skip if already cached or offline)
   const prefetchTrack = useCallback((targetVideoId: string) => {
+    if (hasOfflineAudio(targetVideoId) || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      return;
+    }
     prefetchStream(targetVideoId, lowQualityRef.current);
   }, []);
 
@@ -386,6 +399,14 @@ export function useYouTubePlayer({
     setUsesWebAudioEngine(false);
     audio.pause();
     audio.removeAttribute('src');
+    if (offlineBlobUrlRef.current) {
+      try {
+        URL.revokeObjectURL(offlineBlobUrlRef.current);
+      } catch {
+        // ignore
+      }
+      offlineBlobUrlRef.current = null;
+    }
     audio.load();
   }, []);
 
@@ -414,12 +435,29 @@ export function useYouTubePlayer({
         setUsesWebAudioEngine(false);
         const resumeAt = Math.floor(lastPositionRef.current);
         pendingSeekSecRef.current = resumeAt > 0 ? resumeAt : null;
-        audio.src = `/api/stream?videoId=${encodeURIComponent(nextVideoId)}&kind=${desiredKind}`;
-        audio.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current / 100));
-        audio.playbackRate = rateRef.current;
-        if (shouldAutoPlayRef.current) {
-          audio.play().catch(() => {});
+        const applySrc = (srcUrl: string) => {
+          if (mySeq !== requestSeqRef.current) return;
+          audio.src = srcUrl;
+          audio.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current / 100));
+          audio.playbackRate = rateRef.current;
+          if (shouldAutoPlayRef.current) {
+            audio.play().catch(() => {});
+          }
+        };
+        if (hasOfflineAudio(nextVideoId)) {
+          void getOfflineAudioRecord(nextVideoId).then((rec) => {
+            if (mySeq !== requestSeqRef.current) return;
+            if (rec) {
+              const objUrl = URL.createObjectURL(rec.blob);
+              offlineBlobUrlRef.current = objUrl;
+              applySrc(objUrl);
+              return;
+            }
+            applySrc(`/api/stream?videoId=${encodeURIComponent(nextVideoId)}&kind=${desiredKind}`);
+          });
+          return;
         }
+        applySrc(`/api/stream?videoId=${encodeURIComponent(nextVideoId)}&kind=${desiredKind}`);
       };
 
       webAudioControllerRef.current = createWebAudioFmp4Controller({
@@ -597,23 +635,40 @@ export function useYouTubePlayer({
           usingMseRef.current = false;
           audio.disableRemotePlayback = false;
           pendingSeekSecRef.current = seekTarget > 0 ? seekTarget : null;
-          audio.src = targetStreamUrl;
-          audio.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current / 100));
-          audio.playbackRate = rateRef.current;
-          if (shouldAutoPlayRef.current) {
-            audio.play().catch((err: unknown) => {
-              if (err && typeof err === 'object') {
-                const name = (err as { name?: string }).name;
-                if (name === 'AbortError') return;
-                if (name === 'NotAllowedError') {
-                  setBuffering(false);
-                  onPlayingChangeRef.current(false);
-                  return;
+          const applySrc = (srcUrl: string) => {
+            if (mySeq !== requestSeqRef.current) return;
+            audio.src = srcUrl;
+            audio.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current / 100));
+            audio.playbackRate = rateRef.current;
+            if (shouldAutoPlayRef.current) {
+              audio.play().catch((err: unknown) => {
+                if (err && typeof err === 'object') {
+                  const name = (err as { name?: string }).name;
+                  if (name === 'AbortError') return;
+                  if (name === 'NotAllowedError') {
+                    setBuffering(false);
+                    onPlayingChangeRef.current(false);
+                    return;
+                  }
                 }
+                setBuffering(false);
+              });
+            }
+          };
+          if (hasOfflineAudio(nextVideoId)) {
+            void getOfflineAudioRecord(nextVideoId).then((rec) => {
+              if (mySeq !== requestSeqRef.current) return;
+              if (rec) {
+                const objUrl = URL.createObjectURL(rec.blob);
+                offlineBlobUrlRef.current = objUrl;
+                applySrc(objUrl);
+                return;
               }
-              setBuffering(false);
+              applySrc(targetStreamUrl);
             });
+            return;
           }
+          applySrc(targetStreamUrl);
         };
 
         if (!sameHtmlSourceLoaded) {
@@ -664,7 +719,7 @@ export function useYouTubePlayer({
               },
             });
           } else {
-            audio.src = targetStreamUrl;
+            startNativeFallback(startSec);
           }
         } else if (
           startSec > 0 &&
@@ -706,7 +761,11 @@ export function useYouTubePlayer({
         }
       }
 
-      if (trackDurationRef.current <= 0) {
+      if (
+        trackDurationRef.current <= 0 &&
+        !hasOfflineAudio(nextVideoId) &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
         fetch(`/api/track-info?videoId=${encodeURIComponent(nextVideoId)}`)
           .then((r) => (r.ok ? r.json() : null))
           .then((info: { found?: boolean; durationSec?: number } | null) => {

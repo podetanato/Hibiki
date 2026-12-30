@@ -4,6 +4,7 @@ import {
   parseFmp4Index,
   type Fmp4Index,
 } from './fmp4Index';
+import { hasOfflineAudio, readOfflineAudioRange } from './offlineCache';
 
 const INITIAL_PROBE_BYTES = 192 * 1024; // 192 KB (~12s of 128kbps AAC; holds complete ftyp+moov+sidx+first ~163KB fragment)
 const BATCH_SEGMENTS_PREFETCH = 2; // ~20s (~320 KB) during smooth background buffering
@@ -274,21 +275,38 @@ export function createMseAudioController(opts: MseControllerOptions): MseControl
     void pumpNextBatch();
   };
 
+  const shouldPreferOfflineCache = () =>
+    hasOfflineAudio(videoId) &&
+    (kind === 'audiolow' || (typeof navigator !== 'undefined' && navigator.onLine === false));
+
   const fetchChunkBytes = async (
     start: number,
     end: number,
     signal: AbortSignal
   ): Promise<{ bytes: Uint8Array; contentType: string; totalLength: number }> => {
-    const url = `/api/chunk?videoId=${encodeURIComponent(videoId)}&kind=${kind}&start=${start}&end=${end}`;
-    const res = await fetch(url, { signal });
-    if (!res.ok) {
-      throw new Error(`chunk ${res.status}`);
+    if (shouldPreferOfflineCache()) {
+      const offline = await readOfflineAudioRange(videoId, start, end);
+      if (offline) return offline;
     }
-    const contentType = res.headers.get('content-type') || 'audio/mp4';
-    const totalLengthRaw = Number(res.headers.get('x-hibiki-total-length') || '0');
-    const totalLength = Number.isFinite(totalLengthRaw) && totalLengthRaw > 0 ? totalLengthRaw : 0;
-    const arr = await res.arrayBuffer();
-    return { bytes: new Uint8Array(arr), contentType, totalLength };
+    const url = `/api/chunk?videoId=${encodeURIComponent(videoId)}&kind=${kind}&start=${start}&end=${end}`;
+    try {
+      const res = await fetch(url, { signal });
+      if (!res.ok) {
+        throw new Error(`chunk ${res.status}`);
+      }
+      const contentType = res.headers.get('content-type') || 'audio/mp4';
+      const totalLengthRaw = Number(res.headers.get('x-hibiki-total-length') || '0');
+      const totalLength = Number.isFinite(totalLengthRaw) && totalLengthRaw > 0 ? totalLengthRaw : 0;
+      const arr = await res.arrayBuffer();
+      return { bytes: new Uint8Array(arr), contentType, totalLength };
+    } catch (err: unknown) {
+      const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
+      if (name !== 'AbortError' && hasOfflineAudio(videoId)) {
+        const offline = await readOfflineAudioRange(videoId, start, end);
+        if (offline) return offline;
+      }
+      throw err;
+    }
   };
 
   const initSourceBuffer = (
@@ -471,11 +489,59 @@ export function createMseAudioController(opts: MseControllerOptions): MseControl
     seekToTime(audio.currentTime || 0);
   };
 
-  // Stream the initial probe so seg[0] starts playing the instant ~163KB arrives off the wire
+  // Stream the initial probe so seg[0] starts playing the instant ~163KB arrives off the wire (or from 48k offline cache)
   const startStreamingInitialProbe = async () => {
     const controller = new AbortController();
     activeFetchController = controller;
+    const startPollingAndPump = () => {
+      if (destroyed) return;
+      if (pollTimer === null) {
+        pollTimer = window.setInterval(() => {
+          void pumpNextBatch();
+        }, POLL_INTERVAL_MS);
+      }
+      void pumpNextBatch();
+    };
+
+    const handleCompleteProbeBuffer = async (
+      buf: Uint8Array,
+      contentType: string,
+      totalLength: number
+    ) => {
+      await sourceOpenPromise;
+      if (destroyed || !mediaSource) return;
+      const parsed = parseFmp4Index(buf, totalLength);
+      if (!parsed || parsed.segments.length === 0) {
+        triggerFallback();
+        return;
+      }
+      if (!initSourceBuffer(parsed, contentType, buf)) return;
+      const seg0 = parsed.segments[0];
+      if (initialStartSec <= 0.5 && buf.length >= seg0.end) {
+        appendedSegments.add(0);
+        nextSegmentIdx = 1;
+        if (buf.length > seg0.end) {
+          leftoverStart = seg0.end;
+          leftoverBytes = buf.subarray(seg0.end);
+        }
+        appendQueue.push({ data: buf.subarray(0, seg0.end) });
+      } else {
+        nextSegmentIdx = findSegmentIndexForTime(parsed.segments, initialStartSec);
+        appendQueue.push({ data: buf.subarray(0, parsed.initEnd) });
+      }
+      flushAppendQueue();
+      startPollingAndPump();
+    };
+
     try {
+      if (shouldPreferOfflineCache()) {
+        const offline = await readOfflineAudioRange(videoId, 0, INITIAL_PROBE_BYTES - 1);
+        if (offline) {
+          await handleCompleteProbeBuffer(offline.bytes, offline.contentType, offline.totalLength);
+          return;
+        }
+      }
+
       const url = `/api/chunk?videoId=${encodeURIComponent(videoId)}&kind=${kind}&start=0&end=${INITIAL_PROBE_BYTES - 1}`;
       const res = await fetch(url, { signal: controller.signal });
       if (!res.ok) {
@@ -485,41 +551,9 @@ export function createMseAudioController(opts: MseControllerOptions): MseControl
       const totalLengthRaw = Number(res.headers.get('x-hibiki-total-length') || '0');
       const totalLength = Number.isFinite(totalLengthRaw) && totalLengthRaw > 0 ? totalLengthRaw : 0;
 
-      const startPollingAndPump = () => {
-        if (destroyed) return;
-        if (pollTimer === null) {
-          pollTimer = window.setInterval(() => {
-            void pumpNextBatch();
-          }, POLL_INTERVAL_MS);
-        }
-        void pumpNextBatch();
-      };
-
       if (!res.body) {
         const buf = new Uint8Array(await res.arrayBuffer());
-        await sourceOpenPromise;
-        if (destroyed || !mediaSource) return;
-        const parsed = parseFmp4Index(buf, totalLength);
-        if (!parsed || parsed.segments.length === 0) {
-          triggerFallback();
-          return;
-        }
-        if (!initSourceBuffer(parsed, contentType, buf)) return;
-        const seg0 = parsed.segments[0];
-        if (initialStartSec <= 0.5 && buf.length >= seg0.end) {
-          appendedSegments.add(0);
-          nextSegmentIdx = 1;
-          if (buf.length > seg0.end) {
-            leftoverStart = seg0.end;
-            leftoverBytes = buf.subarray(seg0.end);
-          }
-          appendQueue.push({ data: buf.subarray(0, seg0.end) });
-        } else {
-          nextSegmentIdx = findSegmentIndexForTime(parsed.segments, initialStartSec);
-          appendQueue.push({ data: buf.subarray(0, parsed.initEnd) });
-        }
-        flushAppendQueue();
-        startPollingAndPump();
+        await handleCompleteProbeBuffer(buf, contentType, totalLength);
         return;
       }
 
@@ -626,6 +660,13 @@ export function createMseAudioController(opts: MseControllerOptions): MseControl
       if (destroyed) return;
       const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
       if (name === 'AbortError') return;
+      if (hasOfflineAudio(videoId)) {
+        const offline = await readOfflineAudioRange(videoId, 0, INITIAL_PROBE_BYTES - 1);
+        if (offline && !destroyed) {
+          await handleCompleteProbeBuffer(offline.bytes, offline.contentType, offline.totalLength);
+          return;
+        }
+      }
       triggerFallback();
     }
   };
