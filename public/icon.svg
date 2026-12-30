@@ -1,37 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <radialGradient id="bgGrad" cx="35%" cy="25%" r="80%">
-      <stop offset="0%" stop-color="#232731" />
-      <stop offset="55%" stop-color="#13151B" />
-      <stop offset="100%" stop-color="#0B0C10" />
-    </radialGradient>
-    <linearGradient id="aluRing" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#E5E9F0" stop-opacity="0.95" />
-      <stop offset="50%" stop-color="#8E97A8" stop-opacity="0.6" />
-      <stop offset="100%" stop-color="#3E4554" stop-opacity="0.9" />
-    </linearGradient>
-    <linearGradient id="accentDisc" x1="20%" y1="15%" x2="85%" y2="85%">
-      <stop offset="0%" stop-color="#6FA0CE" />
-      <stop offset="55%" stop-color="#48749E" />
-      <stop offset="100%" stop-color="#2B4B6B" />
-    </linearGradient>
+    <style>
+      @font-face {
+        font-family: "HibikiKanit";
+        font-style: italic;
+        font-weight: 800;
+        src: url("data:font/woff2;base64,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") format("woff2");
+      }
+      .word {
+        font-family: "HibikiKanit", "Arial Black", "Helvetica Neue", Arial, sans-serif;
+        font-weight: 800;
+        font-style: italic;
+        font-size: 144.3px;
+        letter-spacing: -0.025em;
+      }
+    </style>
   </defs>
-
-  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
-
-  <!-- Outer machined aluminum groove rings -->
-  <circle cx="256" cy="256" r="196" stroke="url(#aluRing)" stroke-width="3" stroke-opacity="0.45" />
-  <circle cx="256" cy="256" r="172" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5" />
-  <circle cx="256" cy="256" r="146" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1.5" />
-
-  <!-- Accent precision disc -->
-  <circle cx="256" cy="256" r="118" fill="url(#accentDisc)" />
-  <circle cx="256" cy="256" r="118" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="2" />
-
-  <!-- Crisp sound-wave / Hibiki mark -->
-  <rect x="193" y="232" width="14" height="48" rx="7" fill="#FFFFFF" fill-opacity="0.92" />
-  <rect x="221" y="206" width="14" height="100" rx="7" fill="#FFFFFF" />
-  <rect x="249" y="186" width="14" height="140" rx="7" fill="#FFFFFF" />
-  <rect x="277" y="214" width="14" height="84" rx="7" fill="#FFFFFF" fill-opacity="0.94" />
-  <rect x="305" y="238" width="14" height="36" rx="7" fill="#FFFFFF" fill-opacity="0.88" />
+  <rect width="512" height="512" rx="112" fill="#050608" />
+  <text class="word" x="48.3" y="304.1" dominant-baseline="alphabetic">
+    <tspan fill="#1482FF">Hibiki</tspan><tspan fill="#FFFFFF" dx="-1">.</tspan>
+  </text>
 </svg>
