@@ -133,17 +133,28 @@ export default function App() {
   const [lyricsNotFound, setLyricsNotFound] = useState(false);
   const [lyricsNonce, setLyricsNonce] = useState(0);
 
-  // Toast Feedback
-  const [toast, setToast] = useState<string | null>(null);
+  // Toast Feedback (optional one-click action for incremental offline saves)
+  const [toast, setToast] = useState<{
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const offlineCache = useOfflineCacheState();
   const [artworkCacheCount, setArtworkCacheCount] = useState(0);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
-  }, []);
+  const showToast = useCallback(
+    (message: string, action?: { label: string; onClick: () => void }) => {
+      setToast({
+        message,
+        actionLabel: action?.label,
+        onAction: action?.onClick,
+      });
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setToast(null), action ? 6000 : 2600);
+    },
+    []
+  );
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -636,27 +647,76 @@ export default function App() {
     [editingPlaylist, playlistTargetTrack, rememberTrack, setUserPlaylists, showToast]
   );
 
+  const triggerOfflinePlaylistDownload = useCallback(
+    (playlist: Playlist, tracks: Track[]) => {
+      void downloadPlaylistOffline(playlist, tracks).then((res) => {
+        if (res.cancelled) {
+          showToast('オフライン保存を中止しました');
+        } else if (res.ok) {
+          if (res.newlyDownloadedTracks > 0 && res.newlyDownloadedTracks < res.savedTracks) {
+            showToast(
+              `「${playlist.title}」に${res.newlyDownloadedTracks}曲（48k）を追加保存しました`
+            );
+          } else {
+            showToast(
+              `「${playlist.title}」(${res.savedTracks}曲・48k) をオフライン保存しました`
+            );
+          }
+        } else {
+          showToast(res.error || 'オフライン保存に失敗しました');
+        }
+      });
+    },
+    [showToast]
+  );
+
   const handleToggleTrackInPlaylist = useCallback(
     (playlistId: string, track: Track) => {
       rememberTrack(track);
-      setUserPlaylists((prev) =>
-        prev.map((p) => {
-          if (p.id !== playlistId) return p;
-          const exists = p.trackIds.includes(track.id);
-          showToast(
-            exists
-              ? `「${p.title}」から削除しました`
-              : `「${p.title}」に追加しました`
-          );
-          return {
-            ...p,
-            trackIds: exists ? p.trackIds.filter((id) => id !== track.id) : [...p.trackIds, track.id],
-            updatedAt: Date.now(),
-          };
-        })
-      );
+      const target = userPlaylists.find((p) => p.id === playlistId);
+      if (!target) return;
+
+      const exists = target.trackIds.includes(track.id);
+      const nextPlaylist: Playlist = {
+        ...target,
+        trackIds: exists
+          ? target.trackIds.filter((id) => id !== track.id)
+          : [...target.trackIds, track.id],
+        updatedAt: Date.now(),
+      };
+
+      setUserPlaylists((prev) => prev.map((p) => (p.id === playlistId ? nextPlaylist : p)));
+
+      if (exists) {
+        showToast(`「${target.title}」から削除しました`);
+        return;
+      }
+
+      const isOfflineSaved = Boolean(offlineCache.cachedPlaylists[playlistId]);
+      const isAlreadyCached = Boolean(track.videoId && offlineCache.cachedVideoIds.has(track.videoId));
+
+      if (isOfflineSaved && !isAlreadyCached && !track.isLive) {
+        const nextTracks = nextPlaylist.trackIds
+          .map((id) => (id === track.id ? track : trackMap.get(id)))
+          .filter((t): t is Track => Boolean(t));
+        showToast(`「${target.title}」に追加しました`, {
+          label: '48k保存',
+          onClick: () => triggerOfflinePlaylistDownload(nextPlaylist, nextTracks),
+        });
+      } else {
+        showToast(`「${target.title}」に追加しました`);
+      }
     },
-    [rememberTrack, setUserPlaylists, showToast]
+    [
+      offlineCache.cachedPlaylists,
+      offlineCache.cachedVideoIds,
+      rememberTrack,
+      setUserPlaylists,
+      showToast,
+      trackMap,
+      triggerOfflinePlaylistDownload,
+      userPlaylists,
+    ]
   );
 
   const handleRemoveTrackFromPlaylist = useCallback(
@@ -1209,19 +1269,9 @@ export default function App() {
                       offlineCache.activeDownload.playlistId !== activePlaylist.id
                   )}
                   cachedVideoIds={offlineCache.cachedVideoIds}
-                  onDownloadOffline={() => {
-                    void downloadPlaylistOffline(activePlaylist, activePlaylistTracks).then((res) => {
-                      if (res.cancelled) {
-                        showToast('オフライン保存を中止しました');
-                      } else if (res.ok) {
-                        showToast(
-                          `「${activePlaylist.title}」(${res.savedTracks}曲・48k) をオフライン保存しました`
-                        );
-                      } else {
-                        showToast(res.error || 'オフライン保存に失敗しました');
-                      }
-                    });
-                  }}
+                  onDownloadOffline={() =>
+                    triggerOfflinePlaylistDownload(activePlaylist, activePlaylistTracks)
+                  }
                   onCancelDownload={() => cancelPlaylistDownload(activePlaylist.id)}
                   onRemoveOffline={() => {
                     void removePlaylistOffline(activePlaylist.id).then(() => {
@@ -1395,8 +1445,20 @@ export default function App() {
       <AddToPlaylistModal
         track={playlistTargetTrack}
         playlists={allPlaylists}
+        offlineCachedPlaylists={offlineCache.cachedPlaylists}
+        isTrackOfflineCached={Boolean(
+          playlistTargetTrack?.videoId &&
+            offlineCache.cachedVideoIds.has(playlistTargetTrack.videoId)
+        )}
+        downloadingPlaylistId={offlineCache.activeDownload?.playlistId || null}
         onClose={() => setPlaylistTargetTrack(null)}
         onToggleTrack={handleToggleTrackInPlaylist}
+        onSaveTrackToOfflinePlaylist={(playlist, track) => {
+          const tracks = playlist.trackIds
+            .map((id) => (id === track.id ? track : trackMap.get(id)))
+            .filter((t): t is Track => Boolean(t));
+          triggerOfflinePlaylistDownload(playlist, tracks);
+        }}
         onCreateNew={() => {
           setEditingPlaylist(null);
           setCreatePlaylistOpen(true);
@@ -1450,14 +1512,30 @@ export default function App() {
       {/* Offline Connectivity Indicator */}
       <OfflineIndicator />
 
-      {/* Minimal Toast Notification */}
+      {/* Minimal Toast Notification with optional one-click action */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="mono-toast-enter alu-sheet fixed bottom-[144px] left-1/2 z-30 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full px-5 py-2.5 text-center text-[12px] font-medium tracking-[0.02em] text-[#101216] dark:text-[#F4F6F9] lg:bottom-[104px]"
+          className={`mono-toast-enter alu-sheet fixed bottom-[144px] left-1/2 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full px-5 py-2 text-center text-[12px] font-medium tracking-[0.02em] text-[#101216] dark:text-[#F4F6F9] lg:bottom-[104px] ${
+            toast.actionLabel ? 'z-40' : 'z-30'
+          }`}
         >
-          {toast}
+          <span>{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.onAction;
+                setToast(null);
+                if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+                fn?.();
+              }}
+              className="alu-accent-btn shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition-transform hover:scale-[1.04] active:scale-95"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

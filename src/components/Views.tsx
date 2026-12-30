@@ -23,7 +23,7 @@ import { GENRES, SEARCH_SUGGESTIONS } from '../data/catalog';
 import type { LibraryTab, Playlist, Track } from '../types/music';
 import { formatTotalDurationJa, getTotalDurationSec } from '../utils/musicUtils';
 import type { OfflinePlaylistRecord, PlaylistDownloadProgress } from '../utils/offlineCache';
-import { computeDownloadProgress, formatBytesCompact } from '../utils/offlineMath';
+import { computeDownloadProgress, formatBytesCompact, getMissingOfflineTracks } from '../utils/offlineMath';
 import { useArtworkAccent } from '../hooks/useArtworkAccent';
 import { ArtworkImage } from './ArtworkImage';
 import { PlaylistCard } from './PlaylistCard';
@@ -955,6 +955,13 @@ export function PlaylistDetailView({
   const progressPct = downloadProgress
     ? computeDownloadProgress(downloadProgress.completedTracks, downloadProgress.totalTracks)
     : 0;
+  const missingOfflineTracks = useMemo(
+    () =>
+      offlineRecord
+        ? getMissingOfflineTracks(tracks, cachedVideoIds || new Set<string>())
+        : [],
+    [offlineRecord, tracks, cachedVideoIds]
+  );
 
   return (
     <div className="space-y-8 pb-14">
@@ -1015,7 +1022,12 @@ export function PlaylistDetailView({
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 text-[var(--hibiki-accent)]">
                     <Check size={12} strokeWidth={2.5} />
-                    <span>48k保存済 ({formatBytesCompact(offlineRecord.totalAudioBytes)})</span>
+                    <span>
+                      48k保存済 ({formatBytesCompact(offlineRecord.totalAudioBytes)})
+                      {missingOfflineTracks.length > 0
+                        ? ` · 未保存 ${missingOfflineTracks.length}曲`
+                        : ''}
+                    </span>
                   </span>
                 </>
               )}
@@ -1056,6 +1068,32 @@ export function PlaylistDetailView({
                       className="flex h-6 w-6 items-center justify-center rounded-full text-[#6C7380] transition-colors hover:bg-black/[0.08] hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:bg-white/[0.12] dark:hover:text-white"
                     >
                       <X size={13} />
+                    </button>
+                  )}
+                </div>
+              ) : offlineRecord && missingOfflineTracks.length > 0 ? (
+                <div className="inline-flex items-center gap-2">
+                  {onDownloadOffline && (
+                    <button
+                      type="button"
+                      disabled={anotherDownloadActive}
+                      onClick={onDownloadOffline}
+                      aria-label={`未保存の${missingOfflineTracks.length}曲を48kでオフライン保存`}
+                      className="alu-circle-btn inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full border border-[var(--hibiki-accent)]/55 px-5 text-[12px] font-semibold text-[#101216] transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-40 dark:text-white"
+                    >
+                      <ArrowDownToLine size={14} className="text-[var(--hibiki-accent)]" />
+                      <span>未保存の{missingOfflineTracks.length}曲を保存 (48k)</span>
+                    </button>
+                  )}
+                  {onRemoveOffline && (
+                    <button
+                      type="button"
+                      onClick={onRemoveOffline}
+                      aria-label="このプレイリストのオフラインキャッシュを削除"
+                      title="オフラインキャッシュを削除"
+                      className="alu-circle-btn flex h-11 w-11 items-center justify-center rounded-full text-[#6C7380] transition-colors hover:bg-black/[0.08] hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:bg-white/[0.12] dark:hover:text-white"
+                    >
+                      <X size={15} />
                     </button>
                   )}
                 </div>

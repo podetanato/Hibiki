@@ -121,3 +121,21 @@ export function computeUnreferencedVideoIds(
   }
   return toDelete;
 }
+
+/**
+ * Returns unique, non-live tracks whose videoId is not yet stored in cachedVideoIds.
+ */
+export function getMissingOfflineTracks<T extends { videoId: string; isLive?: boolean }>(
+  tracks: readonly T[],
+  cachedVideoIds: ReadonlySet<string>
+): T[] {
+  const missing: T[] = [];
+  const seen = new Set<string>();
+  for (const t of tracks) {
+    if (!t.videoId || t.isLive || seen.has(t.videoId) || cachedVideoIds.has(t.videoId)) continue;
+    seen.add(t.videoId);
+    missing.push(t);
+  }
+  return missing;
+}
+

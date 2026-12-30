@@ -4,6 +4,7 @@ import { clearArtworkCache, warmArtworkCache } from './artworkCache';
 import {
   buildChunkDownloadRanges,
   computeUnreferencedVideoIds,
+  getMissingOfflineTracks,
 } from './offlineMath';
 
 const DB_NAME = 'hibiki-offline-db';
@@ -348,10 +349,23 @@ export function cancelPlaylistDownload(playlistId: string): void {
 export async function downloadPlaylistOffline(
   playlist: Playlist,
   tracks: Track[]
-): Promise<{ ok: boolean; savedTracks: number; skippedTracks: number; cancelled?: boolean; error?: string }> {
+): Promise<{
+  ok: boolean;
+  savedTracks: number;
+  newlyDownloadedTracks: number;
+  skippedTracks: number;
+  cancelled?: boolean;
+  error?: string;
+}> {
   const db = await openOfflineDb();
   if (!db) {
-    return { ok: false, savedTracks: 0, skippedTracks: tracks.length, error: 'IndexedDBが利用できません。' };
+    return {
+      ok: false,
+      savedTracks: 0,
+      newlyDownloadedTracks: 0,
+      skippedTracks: tracks.length,
+      error: 'IndexedDBが利用できません。',
+    };
   }
 
   if (state.activeDownload) {
@@ -367,14 +381,26 @@ export async function downloadPlaylistOffline(
   }
 
   if (downloadable.length === 0) {
-    return { ok: false, savedTracks: 0, skippedTracks: tracks.length, error: 'ダウンロード可能な楽曲がありません。' };
+    return {
+      ok: false,
+      savedTracks: 0,
+      newlyDownloadedTracks: 0,
+      skippedTracks: tracks.length,
+      error: 'ダウンロード可能な楽曲がありません。',
+    };
   }
+
+  const missingTracks = getMissingOfflineTracks(downloadable, state.cachedVideoIds);
+  const progressTotal = missingTracks.length > 0 ? missingTracks.length : downloadable.length;
+  const firstProgressTrack = missingTracks[0] || downloadable[0];
 
   const controller = new AbortController();
   activeDownloadControllers.set(playlist.id, controller);
 
   let cumulativeBytes = 0;
   let savedCount = 0;
+  let newlyDownloadedCount = 0;
+  let processedForProgress = 0;
   const savedVideoIds: string[] = [];
   const artworkUrls: string[] = [];
   let totalPlaylistAudioBytes = 0;
@@ -383,8 +409,8 @@ export async function downloadPlaylistOffline(
     activeDownload: {
       playlistId: playlist.id,
       completedTracks: 0,
-      totalTracks: downloadable.length,
-      currentTrackTitle: downloadable[0].title,
+      totalTracks: progressTotal,
+      currentTrackTitle: firstProgressTrack.title,
       bytesDownloaded: 0,
     },
   });
@@ -397,18 +423,15 @@ export async function downloadPlaylistOffline(
 
     for (let i = 0; i < downloadable.length; i += 1) {
       if (controller.signal.aborted) {
-        return { ok: false, savedTracks: savedCount, skippedTracks: downloadable.length - savedCount, cancelled: true };
+        return {
+          ok: false,
+          savedTracks: savedCount,
+          newlyDownloadedTracks: newlyDownloadedCount,
+          skippedTracks: downloadable.length - savedCount,
+          cancelled: true,
+        };
       }
       const track = downloadable[i];
-      setState({
-        activeDownload: {
-          playlistId: playlist.id,
-          completedTracks: i,
-          totalTracks: downloadable.length,
-          currentTrackTitle: track.title,
-          bytesDownloaded: cumulativeBytes,
-        },
-      });
 
       // Warm artwork cache in parallel with 48k audio download
       const artPromise = track.thumbnail
@@ -438,7 +461,20 @@ export async function downloadPlaylistOffline(
         totalPlaylistAudioBytes += existing.totalBytes;
         savedVideoIds.push(track.videoId);
         savedCount += 1;
+        if (missingTracks.length === 0) {
+          processedForProgress += 1;
+        }
       } else {
+        setState({
+          activeDownload: {
+            playlistId: playlist.id,
+            completedTracks: processedForProgress,
+            totalTracks: progressTotal,
+            currentTrackTitle: track.title,
+            bytesDownloaded: cumulativeBytes,
+          },
+        });
+
         const downloaded = await fetchFullAudio48kBlob(
           track.videoId,
           controller.signal,
@@ -446,8 +482,8 @@ export async function downloadPlaylistOffline(
             setState({
               activeDownload: {
                 playlistId: playlist.id,
-                completedTracks: i,
-                totalTracks: downloadable.length,
+                completedTracks: processedForProgress,
+                totalTracks: progressTotal,
                 currentTrackTitle: track.title,
                 bytesDownloaded: cumulativeBytes + partialBytes,
               },
@@ -471,6 +507,8 @@ export async function downloadPlaylistOffline(
         totalPlaylistAudioBytes += downloaded.totalBytes;
         savedVideoIds.push(track.videoId);
         savedCount += 1;
+        newlyDownloadedCount += 1;
+        processedForProgress += 1;
       }
 
       await Promise.all([artPromise, lyricsPromise]);
@@ -492,6 +530,7 @@ export async function downloadPlaylistOffline(
     return {
       ok: true,
       savedTracks: savedCount,
+      newlyDownloadedTracks: newlyDownloadedCount,
       skippedTracks: tracks.length - downloadable.length,
     };
   } catch (err: unknown) {
@@ -500,6 +539,7 @@ export async function downloadPlaylistOffline(
       return {
         ok: false,
         savedTracks: savedCount,
+        newlyDownloadedTracks: newlyDownloadedCount,
         skippedTracks: downloadable.length - savedCount,
         cancelled: true,
       };
@@ -510,6 +550,7 @@ export async function downloadPlaylistOffline(
     return {
       ok: false,
       savedTracks: savedCount,
+      newlyDownloadedTracks: newlyDownloadedCount,
       skippedTracks: downloadable.length - savedCount,
       error: msg,
     };

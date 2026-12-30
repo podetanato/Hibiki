@@ -5,6 +5,7 @@ import {
   computeDownloadProgress,
   computeUnreferencedVideoIds,
   formatBytesCompact,
+  getMissingOfflineTracks,
   resolveArtworkFetchUrl,
   validateArtworkProxyUrl,
 } from './offlineMath';
@@ -61,4 +62,20 @@ test('computeUnreferencedVideoIds preserves tracks still shared with other offli
     [['v2', 'v4'], ['v5']]
   );
   assert.deepEqual(toDelete, ['v1', 'v3']);
+});
+
+test('getMissingOfflineTracks returns only unique non-live uncached tracks in order', () => {
+  const tracks = [
+    { id: 't1', videoId: 'v1' },
+    { id: 't2', videoId: 'v2' },
+    { id: 't3', videoId: 'v3', isLive: true },
+    { id: 't4', videoId: 'v2' },
+    { id: 't5', videoId: '' },
+    { id: 't6', videoId: 'v4' },
+  ];
+  const missing = getMissingOfflineTracks(tracks, new Set(['v1']));
+  assert.deepEqual(
+    missing.map((t) => t.videoId),
+    ['v2', 'v4']
+  );
 });

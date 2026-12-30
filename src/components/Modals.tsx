@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Check, Moon, Plus, Sliders, Sun, Trash2, X } from 'lucide-react';
+import { ArrowDownToLine, Check, Loader2, Moon, Plus, Sliders, Sun, Trash2, X } from 'lucide-react';
 import type { Playlist, Track } from '../types/music';
 import { validateGasProxyUrl } from '../utils/musicUtils';
+import type { OfflinePlaylistRecord } from '../utils/offlineCache';
 import { formatBytesCompact } from '../utils/offlineMath';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -142,16 +143,24 @@ export function CreatePlaylistModal({
 interface AddToPlaylistModalProps {
   track: Track | null;
   playlists: Playlist[];
+  offlineCachedPlaylists?: Record<string, OfflinePlaylistRecord>;
+  isTrackOfflineCached?: boolean;
+  downloadingPlaylistId?: string | null;
   onClose: () => void;
   onToggleTrack: (playlistId: string, track: Track) => void;
+  onSaveTrackToOfflinePlaylist?: (playlist: Playlist, track: Track) => void;
   onCreateNew: () => void;
 }
 
 export function AddToPlaylistModal({
   track,
   playlists,
+  offlineCachedPlaylists,
+  isTrackOfflineCached = false,
+  downloadingPlaylistId = null,
   onClose,
   onToggleTrack,
+  onSaveTrackToOfflinePlaylist,
   onCreateNew,
 }: AddToPlaylistModalProps) {
   if (!track) return null;
@@ -199,31 +208,65 @@ export function AddToPlaylistModal({
           ) : (
             userPlaylists.map((pl) => {
               const included = pl.trackIds.includes(track.id);
+              const isOfflineSaved = Boolean(offlineCachedPlaylists?.[pl.id]);
+              const isDownloading = downloadingPlaylistId === pl.id;
+              const needsOfflineSync =
+                included && isOfflineSaved && !isTrackOfflineCached && !track.isLive && Boolean(onSaveTrackToOfflinePlaylist);
+
               return (
-                <button
+                <div
                   key={pl.id}
-                  type="button"
-                  onClick={() => onToggleTrack(pl.id, track)}
-                  className="flex h-12 w-full items-center justify-between rounded-lg px-2 text-left transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                  className="flex min-h-12 items-center gap-2 rounded-lg px-2 py-1 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
                 >
-                  <div className="min-w-0 pr-3">
-                    <div className="truncate text-[13px] font-medium text-[#09090B] dark:text-[#F4F4F6]">
-                      {pl.title}
-                    </div>
-                    <div className="font-mono text-[10px] text-[#71717A] tabular">
-                      {pl.trackIds.length} 曲
-                    </div>
-                  </div>
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                      included
-                        ? 'border-[var(--hibiki-accent)] bg-[var(--hibiki-accent)] text-[var(--hibiki-accent-ink)]'
-                        : 'border-black/[0.22] text-transparent dark:border-white/[0.24]'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => onToggleTrack(pl.id, track)}
+                    className="flex flex-1 min-w-0 items-center justify-between text-left"
                   >
-                    <Check size={11} strokeWidth={2.8} />
-                  </span>
-                </button>
+                    <div className="min-w-0 pr-3">
+                      <div className="truncate text-[13px] font-medium text-[#09090B] dark:text-[#F4F4F6]">
+                        {pl.title}
+                      </div>
+                      <div className="flex items-center gap-1.5 font-mono text-[10px] text-[#71717A] tabular">
+                        <span>{pl.trackIds.length} 曲</span>
+                        {isOfflineSaved && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[var(--hibiki-accent)]">
+                              {included && isTrackOfflineCached ? '48k保存済' : 'オフライン'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                        included
+                          ? 'border-[var(--hibiki-accent)] bg-[var(--hibiki-accent)] text-[var(--hibiki-accent-ink)]'
+                          : 'border-black/[0.22] text-transparent dark:border-white/[0.24]'
+                      }`}
+                    >
+                      <Check size={11} strokeWidth={2.8} />
+                    </span>
+                  </button>
+
+                  {needsOfflineSync && (
+                    <button
+                      type="button"
+                      disabled={isDownloading}
+                      onClick={() => onSaveTrackToOfflinePlaylist?.(pl, track)}
+                      aria-label={`「${pl.title}」の追加曲を48kでオフライン保存`}
+                      className="alu-accent-btn flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[10px] font-semibold transition-transform hover:scale-[1.04] active:scale-95 disabled:opacity-60"
+                    >
+                      {isDownloading ? (
+                        <Loader2 size={11} className="animate-spin" />
+                      ) : (
+                        <ArrowDownToLine size={11} strokeWidth={2.4} />
+                      )}
+                      <span>{isDownloading ? '保存中' : '48k保存'}</span>
+                    </button>
+                  )}
+                </div>
               );
             })
           )}
