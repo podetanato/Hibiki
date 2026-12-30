@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useRef } from 'react';
-import { Heart, ListPlus, Play, Pause, Plus, Trash2 } from 'lucide-react';
+import { Heart, ListPlus, Pause, Play, Plus, Trash2 } from 'lucide-react';
 import type { Track } from '../types/music';
 import { formatDuration } from '../utils/musicUtils';
 import { isLowQualityDataSaverActive, prefetchStream } from '../utils/streamPrefetch';
@@ -73,20 +73,24 @@ export function TrackRow({
       onMouseLeave={handleMouseLeave}
       onPointerDown={handlePointerDown}
       style={{ '--stagger-i': rowOrder } as CSSProperties}
-      className={`hibiki-stagger-item group relative grid items-center gap-3 rounded-xl border px-3 py-2 transition-all duration-200 ${
+      className={`alu-stagger-in group relative grid items-center gap-3 rounded-2xl px-2.5 py-2 transition-all duration-200 sm:gap-4 sm:px-3.5 ${
         showAlbum
           ? 'grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(0,2fr)_minmax(0,1.1fr)_auto_auto]'
           : 'grid-cols-[auto_minmax(0,1fr)_auto_auto]'
       } ${
         isCurrent
-          ? 'border-white/[0.11] bg-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_8px_24px_rgba(0,0,0,0.35)]'
-          : 'border-transparent text-[#E4E4E7] hover:border-white/[0.06] hover:bg-white/[0.045]'
+          ? 'bg-[rgba(var(--hibiki-accent-rgb),0.11)] text-[#101216] ring-1 ring-[rgba(var(--hibiki-accent-rgb),0.32)] dark:bg-[rgba(var(--hibiki-accent-rgb),0.16)] dark:text-white'
+          : 'text-[#101216] hover:bg-black/[0.035] dark:text-[#F4F6F9] dark:hover:bg-white/[0.05]'
       }`}
     >
-      {/* Index / Cover with Play Toggle */}
+      {/* Index / Circular Cover */}
       <div className="flex items-center gap-3">
         {typeof index === 'number' && (
-          <span className="hidden w-6 items-center justify-end font-mono text-xs text-[#72727E] tabular sm:flex">
+          <span
+            className={`hidden w-6 items-center justify-end font-mono text-[11px] tabular sm:flex ${
+              isCurrent ? 'text-[var(--hibiki-accent)]' : 'text-[#6C7380] dark:text-[#7C8494]'
+            }`}
+          >
             {isCurrent ? (
               <AudioEqualizerBars playing={isPlaying} className="h-3 w-3.5" />
             ) : (
@@ -98,24 +102,28 @@ export function TrackRow({
           type="button"
           onClick={() => onPlay(track)}
           aria-label={isCurrent && isPlaying ? `${track.title} を一時停止` : `${track.title} を再生`}
-          className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg shadow-md shadow-black/40 transition-transform duration-200 group-hover:scale-[1.03] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E83B3B]"
+          className={`relative h-11 w-11 shrink-0 overflow-hidden rounded-xl ring-1 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06] active:scale-92 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hibiki-accent)] ${
+            isCurrent
+              ? 'ring-2 ring-[var(--hibiki-accent)]'
+              : 'ring-black/[0.08] dark:ring-white/[0.14]'
+          }`}
         >
           <ArtworkImage
             src={track.thumbnail}
             alt={track.title}
             accentColor={track.accentColor}
             className="h-full w-full"
-            iconSize={18}
+            iconSize={16}
           />
           <span
-            className={`absolute inset-0 flex items-center justify-center bg-black/55 backdrop-blur-[1px] transition-opacity duration-150 ${
+            className={`absolute inset-0 flex items-center justify-center rounded-xl bg-black/50 backdrop-blur-[1px] transition-opacity duration-150 ${
               isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
             }`}
           >
             {isCurrent && isPlaying ? (
-              <Pause size={16} className="fill-white text-white" />
+              <Pause size={14} className="fill-white text-white" />
             ) : (
-              <Play size={16} className="translate-x-[1px] fill-white text-white" />
+              <Play size={14} className="translate-x-[1px] fill-white text-white" />
             )}
           </span>
         </button>
@@ -129,22 +137,24 @@ export function TrackRow({
       >
         <div className="flex items-center gap-2">
           {typeof index !== 'number' && isCurrent && (
-            <AudioEqualizerBars playing={isPlaying} className="h-3 w-3.5 shrink-0" />
+            <AudioEqualizerBars playing={isPlaying} className="h-3 w-3.5 shrink-0 text-[var(--hibiki-accent)]" />
           )}
           <span
-            className={`truncate text-sm font-medium leading-snug transition-colors ${
-              isCurrent ? 'text-[#FF5A5A]' : 'text-[#F5F5F7] group-hover:text-white'
+            className={`font-display truncate text-[14px] leading-snug ${
+              isCurrent
+                ? 'font-bold text-[var(--hibiki-accent)]'
+                : 'font-semibold text-[#101216] dark:text-[#F4F6F9]'
             }`}
           >
             {track.title}
           </span>
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-[#A4A4B0]">
-          <span className="truncate">{track.artist}</span>
+        <div className="mt-0.5 flex items-center gap-1.5 truncate text-[12px] text-[#6C7380] dark:text-[#7C8494]">
+          <span className="font-display truncate font-medium text-[#4E5460] dark:text-[#C2C8D4]">{track.artist}</span>
           {!showAlbum && track.album && (
             <>
-              <span aria-hidden="true" className="text-[#52525E]">·</span>
-              <span className="truncate text-[#72727E]">{track.album}</span>
+              <span aria-hidden="true" className="font-gothic">·</span>
+              <span className="font-gothic truncate font-normal">{track.album}</span>
             </>
           )}
         </div>
@@ -152,30 +162,30 @@ export function TrackRow({
 
       {/* Album (desktop) */}
       {showAlbum && (
-        <div className="hidden min-w-0 truncate text-xs text-[#8E8E9B] md:block">
+        <div className="font-gothic hidden min-w-0 truncate text-[12px] font-normal text-[#6C7380] dark:text-[#7C8494] md:block">
           {track.album || track.genre}
         </div>
       )}
 
       {/* Duration */}
-      <div className="hidden w-14 text-right font-mono text-xs text-[#72727E] tabular sm:block">
+      <div className="hidden w-14 text-right font-mono text-[11px] text-[#6C7380] dark:text-[#7C8494] tabular sm:block">
         {formatDuration(track.durationSec, track.isLive)}
       </div>
 
-      {/* Actions */}
+      {/* Circular Actions */}
       <div className="flex items-center justify-end gap-0.5">
         <button
           type="button"
           onClick={() => onToggleLike(track)}
           aria-label={isLiked ? `${track.title} の高評価を解除` : `${track.title} を高評価`}
           title={isLiked ? '高評価を解除' : '高評価'}
-          className={`flex h-9 w-9 items-center justify-center rounded-lg transition-all duration-150 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E83B3B] ${
+          className={`flex h-9 w-9 items-center justify-center rounded-full transition-all duration-150 active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--hibiki-accent)] ${
             isLiked
-              ? 'text-[#E83B3B] hover:bg-[#E83B3B]/10'
-              : 'text-[#72727E] hover:bg-white/[0.08] hover:text-white'
+              ? 'text-[var(--hibiki-accent)]'
+              : 'text-[#6C7380] hover:bg-black/[0.06] hover:text-[#101216] md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 dark:text-[#7C8494] dark:hover:bg-white/[0.1] dark:hover:text-white'
           }`}
         >
-          <Heart size={15} className={isLiked ? 'hibiki-like-pop fill-[#E83B3B]' : ''} />
+          <Heart size={15} strokeWidth={1.8} className={isLiked ? 'mono-like-pop fill-current' : ''} />
         </button>
 
         <button
@@ -183,9 +193,9 @@ export function TrackRow({
           onClick={() => onAddToQueue(track)}
           aria-label={`${track.title} を再生キューに追加`}
           title="次に再生キューへ追加"
-          className="hidden h-9 w-9 items-center justify-center rounded-lg text-[#72727E] transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E83B3B] sm:flex"
+          className="hidden h-9 w-9 items-center justify-center rounded-full text-[#6C7380] transition-all duration-150 hover:bg-black/[0.06] hover:text-[#101216] active:scale-90 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--hibiki-accent)] dark:text-[#7C8494] dark:hover:bg-white/[0.1] dark:hover:text-white sm:flex"
         >
-          <ListPlus size={16} />
+          <ListPlus size={15} strokeWidth={1.7} />
         </button>
 
         <button
@@ -193,9 +203,9 @@ export function TrackRow({
           onClick={() => onAddToPlaylist(track)}
           aria-label={`${track.title} をプレイリストに追加`}
           title="プレイリストに追加"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#72727E] transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E83B3B]"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-[#6C7380] transition-all duration-150 hover:bg-black/[0.06] hover:text-[#101216] active:scale-90 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--hibiki-accent)] dark:text-[#7C8494] dark:hover:bg-white/[0.1] dark:hover:text-white"
         >
-          <Plus size={16} />
+          <Plus size={15} strokeWidth={1.7} />
         </button>
 
         {onRemoveFromPlaylist && (
@@ -204,9 +214,9 @@ export function TrackRow({
             onClick={() => onRemoveFromPlaylist(track)}
             aria-label={`${track.title} をこのプレイリストから削除`}
             title="プレイリストから削除"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#72727E] transition-all duration-150 hover:bg-[#E83B3B]/15 hover:text-[#F87171] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E83B3B]"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[#6C7380] transition-all duration-150 hover:bg-black/[0.06] hover:text-[#101216] active:scale-90 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--hibiki-accent)] dark:text-[#7C8494] dark:hover:bg-white/[0.1] dark:hover:text-white"
           >
-            <Trash2 size={15} />
+            <Trash2 size={14} strokeWidth={1.7} />
           </button>
         )}
       </div>

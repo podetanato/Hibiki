@@ -1,5 +1,7 @@
-import { type ChangeEvent, type CSSProperties, useRef } from 'react';
+import { useMemo, useRef } from 'react';
+import type { ChangeEvent, CSSProperties } from 'react';
 import {
+  ArrowRight,
   Download,
   Heart,
   Keyboard,
@@ -13,10 +15,10 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { GENRES, HERO_BANNER_IMAGE, SEARCH_SUGGESTIONS } from '../data/catalog';
+import { GENRES, SEARCH_SUGGESTIONS } from '../data/catalog';
 import type { LibraryTab, Playlist, Track } from '../types/music';
 import { formatTotalDurationJa, getTotalDurationSec } from '../utils/musicUtils';
-import { AcousticWaveRibbon } from './AcousticWaveRibbon';
+import { useArtworkAccent } from '../hooks/useArtworkAccent';
 import { ArtworkImage } from './ArtworkImage';
 import { PlaylistCard } from './PlaylistCard';
 import { TrackRow } from './TrackRow';
@@ -63,249 +65,253 @@ export function HomeView({
   onPlayPlaylist,
   onSeeAllTracks,
 }: HomeViewProps) {
-  const featuredTracks = featuredPlaylist
-    ? featuredPlaylist.trackIds
-        .map((id) => trackMap.get(id))
-        .filter((t): t is Track => Boolean(t))
-    : [];
-  const featuredHeroImage =
-    featuredPlaylist?.cover || featuredTracks[0]?.thumbnail || HERO_BANNER_IMAGE;
-  const heroAccent = featuredPlaylist?.accentColor || '#E83B3B';
+  const heroCover = useMemo(() => {
+    if (!featuredPlaylist) return undefined;
+    if (featuredPlaylist.cover) return featuredPlaylist.cover;
+    const firstId = featuredPlaylist.trackIds[0];
+    return firstId ? trackMap.get(firstId)?.thumbnail : undefined;
+  }, [featuredPlaylist, trackMap]);
 
-  const marqueeTitles = curatedPlaylists.map((p) => p.title);
+  const selectionPlaylists = useMemo(() => {
+    if (!featuredPlaylist) return curatedPlaylists;
+    const filtered = curatedPlaylists.filter((p) => p.id !== featuredPlaylist.id);
+    return filtered.length > 0 ? filtered : curatedPlaylists;
+  }, [featuredPlaylist, curatedPlaylists]);
 
   return (
-    <div className="space-y-9 pb-10 sm:space-y-11">
-      {/* Avant-Garde Spatial Exhibition Stage (Borderless Open Canvas) */}
+    <div className="space-y-9 pb-14 sm:space-y-12">
+      {/* Featured Brushed-Aluminum Showcase with Circular Disc */}
       {featuredPlaylist && (
         <section
-          aria-label="エディトリアル・セレクション"
-          className="group relative overflow-hidden rounded-3xl px-2 pt-4 pb-9 sm:px-6 sm:py-10 lg:px-10 lg:py-12"
+          aria-label="おすすめのセレクション"
+          className="alu-panel alu-brushed relative overflow-hidden rounded-[28px] p-5 sm:p-7 lg:rounded-[34px] lg:p-10"
         >
-          {/* Ambient Blurred Backdrop & Kinetic Harmonic Wave */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
-            <img
-              src={featuredHeroImage}
-              alt=""
-              aria-hidden="true"
-              className="h-full w-full scale-110 object-cover opacity-26 blur-3xl saturate-150 transition-transform duration-1000 ease-out group-hover:scale-125"
-            />
-            <div
-              aria-hidden="true"
-              className="hibiki-ambient-drift absolute -left-24 -top-24 h-80 w-80 rounded-full opacity-45 blur-[110px]"
-              style={{ backgroundColor: heroAccent }}
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-r from-[#050507]/95 via-[#08080D]/80 to-[#050507]/45"
-            />
-            <div className="absolute inset-x-0 bottom-0 opacity-85">
-              <AcousticWaveRibbon playing={isPlaying} accentColor={heroAccent} className="h-14 w-full" />
-            </div>
-          </div>
+          {/* Ambient Accent Radial Wash — synced with active jacket artwork accent */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-20 -right-16 h-72 w-72 rounded-full opacity-28 blur-[80px] lg:h-96 lg:w-96 lg:opacity-34"
+            style={{ backgroundColor: 'var(--hibiki-accent)' }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 -left-16 h-60 w-60 rounded-full opacity-18 blur-[72px]"
+            style={{ backgroundColor: 'var(--hibiki-accent)' }}
+          />
 
-          <div className="relative z-10 grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)] lg:gap-12">
-            {/* Left Exhibition Typography & Controls */}
-            <div className="min-w-0">
-              <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-medium tracking-wide text-[#B4B4C2]">
-                <span className="text-[#FF5A5A]">エディトリアル・セレクション</span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span>{featuredPlaylist.isCurated ? 'プリセット' : 'マイプレイリスト'}</span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span className="font-mono tabular">{featuredTracks.length}曲</span>
+          <div className="relative z-10 flex flex-col items-center gap-6 text-center sm:flex-row sm:items-center sm:gap-9 sm:text-left lg:gap-12">
+            {/* Circular Anodized Aluminum Disc */}
+            <button
+              type="button"
+              onClick={() => onOpenPlaylist(featuredPlaylist)}
+              aria-label={`${featuredPlaylist.title} を開く`}
+              className="group relative shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hibiki-accent)] rounded-full"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-2 rounded-full opacity-40 blur-xl transition-opacity duration-500 group-hover:opacity-65"
+                style={{ backgroundColor: 'var(--hibiki-accent)' }}
+              />
+              <div className="alu-panel alu-plate-shadow relative h-44 w-44 rounded-full p-2 sm:h-48 sm:w-48 lg:h-56 lg:w-56 lg:p-2.5">
+                <div className="alu-sheen relative h-full w-full overflow-hidden rounded-full">
+                  <ArtworkImage
+                    src={heroCover}
+                    alt={featuredPlaylist.title}
+                    accentColor={featuredPlaylist.accentColor}
+                    className="h-full w-full"
+                    imgClassName="transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
+                    iconSize={40}
+                  />
+                  {/* Subtle inner metallic ring */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-white/30"
+                  />
+                </div>
+              </div>
+            </button>
+
+            {/* Editorial Copy & Primary Actions */}
+            <div className="flex min-w-0 flex-1 flex-col items-center sm:items-start">
+              <div className="font-gothic inline-flex items-center gap-2 text-[11px] font-medium tracking-[0.08em] text-[#4E5460] uppercase dark:text-[#A6ADBB]">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full bg-[var(--hibiki-accent)]"
+                />
+                <span>
+                  {featuredPlaylist.isCurated ? 'エディトリアル・セレクション' : 'あなたのプレイリスト'}
+                </span>
               </div>
 
               <h1
-                className="text-3xl font-bold leading-[1.06] tracking-tight text-white sm:text-5xl lg:text-[54px]"
-                style={{ textWrap: 'balance', fontFamily: 'var(--font-display)' }}
+                className="font-display mt-2.5 text-[28px] font-bold leading-[1.14] tracking-[-0.025em] text-[#101216] dark:text-[#F4F6F9] sm:text-4xl lg:text-[44px]"
+                style={{ textWrap: 'balance' }}
               >
                 {featuredPlaylist.title}
               </h1>
 
-              <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#C4C4CE] sm:text-base">
-                {featuredPlaylist.description ||
-                  `${featuredTracks.length}曲を収録した${featuredPlaylist.isCurated ? 'プリセット' : 'マイ'}プレイリスト。`}
-              </p>
+              {featuredPlaylist.description && (
+                <p
+                  className="font-gothic mt-2.5 max-w-xl text-[13px] font-normal leading-relaxed text-[#4E5460] dark:text-[#A6ADBB] sm:text-[14px]"
+                  style={{ textWrap: 'balance' }}
+                >
+                  {featuredPlaylist.description}
+                </p>
+              )}
 
-              <div className="mt-7 flex flex-wrap items-center gap-3.5">
+              <div className="mt-3 flex items-center gap-2 font-mono text-[11px] text-[#6C7380] tabular dark:text-[#7C8494]">
+                <span>{featuredPlaylist.trackIds.length}曲</span>
+                <span aria-hidden="true">·</span>
+                <span>{featuredPlaylist.isCurated ? '厳選コレクション' : 'マイライブラリ'}</span>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:mt-6 sm:justify-start sm:gap-3">
                 <button
                   type="button"
-                  disabled={featuredTracks.length === 0}
+                  disabled={featuredPlaylist.trackIds.length === 0}
                   onClick={() => onPlayPlaylist(featuredPlaylist)}
-                  className="hibiki-sheen flex h-12 items-center gap-2.5 whitespace-nowrap rounded-full bg-[#E83B3B] px-7 text-sm font-semibold text-white shadow-[0_12px_32px_rgba(232,59,59,0.42)] transition-all duration-200 hover:-translate-y-[1.5px] hover:bg-[#FF4D4D] active:translate-y-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-45"
+                  className="alu-accent-btn alu-sheen flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-6 text-[13px] font-semibold transition-transform duration-150 hover:scale-[1.04] active:scale-95 disabled:opacity-40 sm:px-7"
                 >
-                  <Play size={17} className="translate-x-[1px] fill-white" />
-                  <span>今すぐ再生</span>
+                  <Play size={14} className="translate-x-[1px] fill-current" />
+                  <span>再生する</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenPlaylist(featuredPlaylist)}
-                  className="flex h-12 items-center whitespace-nowrap rounded-full border border-white/[0.18] bg-white/[0.06] px-6 text-sm font-medium text-white backdrop-blur-md transition-all duration-200 hover:border-white/[0.32] hover:bg-white/[0.12] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="alu-circle-btn flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full px-5 text-[13px] font-medium text-[#101216] transition-transform duration-150 hover:scale-[1.03] active:scale-95 dark:text-[#F4F6F9]"
                 >
-                  詳細を見る
+                  <span>詳細を開く</span>
+                  <ArrowRight size={14} />
                 </button>
               </div>
             </div>
-
-            {/* Right Sculptural 3D Vinyl + Sleeve Installation */}
-            <div className="hibiki-float-gentle relative mx-auto flex w-full max-w-[260px] items-center justify-center sm:max-w-[310px] lg:ml-auto lg:mr-4 lg:max-w-[340px]">
-              {/* Protruding rotating vinyl disc */}
-              <div
-                aria-hidden="true"
-                className={`hibiki-vinyl-disc absolute right-0 aspect-square w-[76%] rounded-full transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-3 ${
-                  isPlaying ? 'hibiki-spin-disc' : ''
-                }`}
-              />
-              {/* 3D Perspective Cover Sleeve */}
-              <button
-                type="button"
-                onClick={() => onOpenPlaylist(featuredPlaylist)}
-                aria-label={`${featuredPlaylist.title} を開く`}
-                className="hibiki-stage-3d relative z-10 mr-7 aspect-square w-[80%] overflow-hidden rounded-2xl border border-white/[0.18] shadow-[0_32px_64px_rgba(0,0,0,0.82)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E83B3B] sm:mr-10"
-              >
-                <ArtworkImage
-                  src={featuredHeroImage}
-                  alt={featuredPlaylist.title}
-                  accentColor={heroAccent}
-                  className="h-full w-full"
-                  iconSize={52}
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/[0.16]"
-                />
-              </button>
-            </div>
           </div>
         </section>
       )}
 
-      {/* Editorial Kinetic Marquee Divider */}
-      <div
-        aria-hidden="true"
-        className="hibiki-marquee-wrapper !mt-4 overflow-hidden border-y border-white/[0.06] py-2.5 select-none sm:!mt-6 sm:py-3"
-      >
-        <div className="hibiki-marquee-track items-center gap-8 text-[11px] font-medium tracking-[0.2em] text-white/40">
-          {[...marqueeTitles, ...marqueeTitles].map((title, idx) => (
-            <span key={`${title}-${idx}`} className="flex shrink-0 items-center gap-8 whitespace-nowrap">
-              <span>{title}</span>
-              <span className="text-[#E83B3B]/70">·</span>
-            </span>
-          ))}
+      {/* Circular Playlist Medallions — Same Visual Rhythm on Mobile & PC */}
+      <section aria-label="セレクション">
+        <div className="mb-4 flex items-center justify-between px-1 sm:mb-5">
+          <h2 className="font-display flex items-center gap-2.5 text-lg font-semibold tracking-[-0.02em] text-[#101216] dark:text-[#F4F6F9] lg:text-xl">
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 rounded-full bg-[var(--hibiki-accent)]"
+            />
+            <span>セレクション</span>
+          </h2>
+          <span className="font-mono text-[11px] text-[#6C7380] tabular dark:text-[#7C8494]">
+            {selectionPlaylists.length}件
+          </span>
         </div>
-      </div>
 
-      {/* Quick Picks (Rendered dynamically when user has tracks in likes / playlists / history) */}
-      {quickPicks.length > 0 && (
-        <section>
-          <div className="mb-4 flex items-baseline justify-between border-b border-white/[0.06] pb-3">
-            <h2
-              className="text-lg font-bold tracking-tight text-white lg:text-xl"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              クイックピック
-            </h2>
-            <button
-              type="button"
-              onClick={onSeeAllTracks}
-              className="text-xs font-medium text-[#A4A4B0] transition-colors hover:text-white"
-            >
-              すべて見る ({quickPicks.length}曲)
-            </button>
-          </div>
-          <div className="grid grid-cols-1 gap-x-6 gap-y-1 xl:grid-cols-2">
-            {quickPicks.slice(0, 8).map((track, idx) => (
-              <TrackRow
-                key={track.id}
-                track={track}
-                staggerIndex={idx}
-                showAlbum={false}
-                isCurrent={currentTrackId === track.id}
-                isPlaying={isPlaying}
-                isLiked={likedIds.includes(track.id)}
-                onPlay={(t) => onPlayTrack(t, quickPicks)}
-                onToggleLike={onToggleLike}
-                onAddToQueue={onAddToQueue}
-                onAddToPlaylist={onAddToPlaylist}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* User Playlists Strip (Visible when user has created playlists) */}
-      {userPlaylists.length > 0 && (
-        <section>
-          <div className="mb-5 flex items-baseline justify-between border-b border-white/[0.06] pb-3">
-            <h2
-              className="text-lg font-bold tracking-tight text-white lg:text-xl"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              マイプレイリスト
-            </h2>
-            <span className="font-mono text-xs text-[#72727E] tabular">{userPlaylists.length}件</span>
-          </div>
-          <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5">
-            {userPlaylists.map((pl, idx) => (
+        {/* Mobile: Smooth horizontal circular carousel; Desktop: Clean grid */}
+        <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4 xl:grid-cols-5">
+          {selectionPlaylists.map((pl, idx) => (
+            <div key={pl.id} className="w-[146px] shrink-0 snap-start sm:w-auto sm:shrink">
               <PlaylistCard
-                key={pl.id}
                 playlist={pl}
                 staggerIndex={idx}
                 trackCount={pl.trackIds.length}
                 onOpen={onOpenPlaylist}
                 onPlayAll={(p) => onPlayPlaylist(p)}
               />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Asymmetric Bento Exhibition: Preset Collections */}
-      <section>
-        <div className="mb-5 flex items-baseline justify-between border-b border-white/[0.06] pb-3">
-          <h2
-            className="text-lg font-bold tracking-tight text-white lg:text-xl"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            プリセットプレイリスト
-          </h2>
-          <span className="font-mono text-xs text-[#72727E] tabular">{curatedPlaylists.length}件</span>
+            </div>
+          ))}
         </div>
-        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-3 lg:gap-6">
-          {curatedPlaylists.map((pl, idx) => {
-            const isHeroBento = idx === 0;
-            return (
-              <div
-                key={pl.id}
-                className={isHeroBento ? 'col-span-2 sm:col-span-2 lg:col-span-2 lg:row-span-2' : ''}
-              >
+      </section>
+
+      {/* User Playlists (Circular Medallions, hidden when empty) */}
+      {userPlaylists.length > 0 && (
+        <section aria-label="マイプレイリスト">
+          <div className="mb-4 flex items-center justify-between px-1 sm:mb-5">
+            <h2 className="font-display flex items-center gap-2.5 text-lg font-semibold tracking-[-0.02em] text-[#101216] dark:text-[#F4F6F9] lg:text-xl">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-full bg-[var(--hibiki-accent)]"
+              />
+              <span>マイプレイリスト</span>
+            </h2>
+            <button
+              type="button"
+              onClick={onSeeAllTracks}
+              className="font-gothic text-[12px] font-medium text-[#4E5460] transition-colors hover:text-[var(--hibiki-accent)] dark:text-[#A6ADBB]"
+            >
+              すべて見る
+            </button>
+          </div>
+          <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4 xl:grid-cols-5">
+            {userPlaylists.map((pl, idx) => (
+              <div key={pl.id} className="w-[146px] shrink-0 snap-start sm:w-auto sm:shrink">
                 <PlaylistCard
                   playlist={pl}
                   staggerIndex={idx}
-                  featured={isHeroBento}
                   trackCount={pl.trackIds.length}
                   onOpen={onOpenPlaylist}
                   onPlayAll={(p) => onPlayPlaylist(p)}
                 />
               </div>
-            );
-          })}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Quick Picks (Dynamic — hidden when empty) */}
+      {quickPicks.length > 0 && (
+        <section aria-label="クイックピック">
+          <div className="mb-4 flex items-center justify-between px-1">
+            <h2 className="font-display flex items-center gap-2.5 text-lg font-semibold tracking-[-0.02em] text-[#101216] dark:text-[#F4F6F9] lg:text-xl">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-full bg-[var(--hibiki-accent)]"
+              />
+              <span>クイックピック</span>
+            </h2>
+            <button
+              type="button"
+              onClick={onSeeAllTracks}
+              className="font-gothic text-[12px] font-medium text-[#4E5460] transition-colors hover:text-[var(--hibiki-accent)] dark:text-[#A6ADBB]"
+            >
+              すべて見る
+            </button>
+          </div>
+          <div className="alu-panel rounded-[26px] p-2 sm:p-3.5">
+            <div className="grid grid-cols-1 gap-x-8 xl:grid-cols-2">
+              {quickPicks.slice(0, 8).map((track, idx) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  staggerIndex={idx}
+                  showAlbum={false}
+                  isCurrent={currentTrackId === track.id}
+                  isPlaying={isPlaying}
+                  isLiked={likedIds.includes(track.id)}
+                  onPlay={(t) => onPlayTrack(t, quickPicks)}
+                  onToggleLike={onToggleLike}
+                  onAddToQueue={onAddToQueue}
+                  onAddToPlaylist={onAddToPlaylist}
+                />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Recently Played */}
       {historyTracks.length > 0 && (
-        <section>
-          <div className="mb-4 border-b border-white/[0.06] pb-3">
-            <h2
-              className="text-lg font-bold tracking-tight text-white lg:text-xl"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              最近再生した曲
+        <section aria-label="最近再生した曲">
+          <div className="mb-4 flex items-center justify-between px-1">
+            <h2 className="font-display flex items-center gap-2.5 text-lg font-semibold tracking-[-0.02em] text-[#101216] dark:text-[#F4F6F9] lg:text-xl">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-full bg-[var(--hibiki-accent)]"
+              />
+              <span>最近再生した曲</span>
             </h2>
+            <span className="font-mono text-[11px] text-[#6C7380] tabular dark:text-[#7C8494]">
+              {Math.min(historyTracks.length, 6)}曲
+            </span>
           </div>
-          <div className="space-y-1">
-            {historyTracks.slice(0, 5).map((track, idx) => (
+          <div className="alu-panel rounded-[26px] p-2 sm:p-3.5">
+            {historyTracks.slice(0, 6).map((track, idx) => (
               <TrackRow
                 key={`${track.id}-hist-${idx}`}
                 track={track}
@@ -353,21 +359,22 @@ export function ExploreView({
   onPlayPlaylist,
 }: ExploreViewProps) {
   return (
-    <div className="space-y-10 pb-10">
+    <div className="space-y-9 pb-14">
       <div>
-        <h1
-          className="text-2xl font-bold tracking-tight text-white lg:text-4xl"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
+        <h1 className="font-display text-3xl font-bold tracking-[-0.025em] text-[#101216] dark:text-white lg:text-4xl">
           見つける
         </h1>
-        <p className="mt-1.5 text-sm text-[#8E8E9B]">
-          ジャンルやムードから、今の気分に合う楽曲を探せます。
+        <p className="font-gothic mt-1.5 text-[13px] font-normal text-[#4E5460] dark:text-[#A6ADBB] sm:text-[14px]">
+          ジャンルやムードから、今の時間に合う楽曲を探せます。
         </p>
       </div>
 
-      {/* Interactive Genre Filter Bar */}
-      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="ジャンルフィルター">
+      {/* Rounded Circular Genre Selector */}
+      <div
+        className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
+        role="tablist"
+        aria-label="ジャンルフィルター"
+      >
         {GENRES.map((genre) => {
           const active = selectedGenre === genre;
           return (
@@ -377,10 +384,10 @@ export function ExploreView({
               role="tab"
               aria-selected={active}
               onClick={() => onSelectGenre(genre)}
-              className={`h-9 whitespace-nowrap rounded-xl px-4 text-xs font-medium transition-all duration-150 active:scale-95 ${
+              className={`h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-[12px] font-semibold transition-all duration-200 active:scale-95 ${
                 active
-                  ? 'bg-white text-[#050507] shadow-[0_6px_20px_rgba(255,255,255,0.16)]'
-                  : 'border border-white/[0.08] bg-white/[0.03] text-[#A4A4B0] hover:border-white/[0.2] hover:bg-white/[0.06] hover:text-white'
+                  ? 'alu-accent-btn'
+                  : 'alu-circle-btn text-[#4E5460] hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:text-white'
               }`}
             >
               {genre}
@@ -391,11 +398,15 @@ export function ExploreView({
 
       {filteredTracks.length > 0 && (
         <section>
-          <div className="mb-3 flex items-center justify-between border-b border-white/[0.07] pb-2.5">
-            <span className="text-sm font-semibold text-white">{selectedGenre}</span>
-            <span className="font-mono text-xs text-[#72727E] tabular">{filteredTracks.length}曲</span>
+          <div className="mb-3 flex items-baseline justify-between px-1">
+            <span className="font-display text-lg font-semibold text-[#101216] dark:text-white">
+              {selectedGenre}
+            </span>
+            <span className="font-mono text-[11px] text-[#6C7380] tabular dark:text-[#7C8494]">
+              {filteredTracks.length}曲
+            </span>
           </div>
-          <div className="space-y-1">
+          <div className="alu-panel rounded-[26px] p-2 sm:p-3.5">
             {filteredTracks.map((track, idx) => (
               <TrackRow
                 key={track.id}
@@ -415,13 +426,11 @@ export function ExploreView({
       )}
 
       <section>
-        <h2
-          className="mb-5 border-b border-white/[0.06] pb-3 text-lg font-bold tracking-tight text-white"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          セレクション一覧
+        <h2 className="font-display mb-5 flex items-center gap-2.5 px-1 text-xl font-semibold tracking-[-0.02em] text-[#101216] dark:text-white">
+          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[var(--hibiki-accent)]" />
+          <span>セレクション一覧</span>
         </h2>
-        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 lg:gap-7 xl:grid-cols-6">
           {curatedPlaylists.map((pl, idx) => (
             <PlaylistCard
               key={pl.id}
@@ -475,17 +484,14 @@ export function SearchView({
   const displayTracks = results.length > 0 ? results : localMatches;
 
   return (
-    <div className="space-y-8 pb-10">
+    <div className="space-y-9 pb-14">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1
-            className="text-2xl font-bold tracking-tight text-white lg:text-4xl"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
+          <h1 className="font-display text-3xl font-bold tracking-[-0.025em] text-[#101216] dark:text-white lg:text-4xl">
             検索
           </h1>
-          <p className="mt-1.5 text-sm text-[#8E8E9B]">
-            曲名やアーティストで検索、または楽曲URLを貼り付けてすぐ再生できます。
+          <p className="font-gothic mt-1.5 text-[13px] font-normal text-[#4E5460] dark:text-[#A6ADBB] sm:text-[14px]">
+            曲名やアーティストで検索、または楽曲URLを貼り付けてそのまま再生できます。
           </p>
         </div>
 
@@ -494,22 +500,23 @@ export function SearchView({
           role="switch"
           aria-checked={musicOnlySearch}
           onClick={() => onToggleMusicOnlySearch(!musicOnlySearch)}
-          className={`flex h-9 items-center gap-2.5 whitespace-nowrap rounded-xl border px-3.5 text-xs font-medium transition-all duration-150 active:scale-95 ${
+          className={`flex h-9 items-center gap-2 whitespace-nowrap rounded-full px-4 text-[12px] font-semibold transition-all active:scale-95 ${
             musicOnlySearch
-              ? 'border-[#E83B3B]/65 bg-[#E83B3B]/15 text-white shadow-[0_0_20px_rgba(232,59,59,0.16)]'
-              : 'border-white/[0.1] bg-white/[0.03] text-[#A4A4B0] hover:border-white/[0.2] hover:text-white'
+              ? 'alu-accent-btn'
+              : 'alu-circle-btn text-[#4E5460] hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:text-white'
           }`}
         >
           <span>公式トラックのみ</span>
-          <span className="font-mono text-[11px]">{musicOnlySearch ? 'ON' : 'OFF'}</span>
+          <span className="font-mono text-[10px]">{musicOnlySearch ? 'ON' : 'OFF'}</span>
         </button>
       </div>
 
-      {/* Suggestions & Recent Searches */}
       {!query.trim() && (
         <div className="space-y-8">
-          <section>
-            <h2 className="mb-3 text-sm font-semibold text-[#D4D4DC]">人気の検索キーワード</h2>
+          <section className="alu-panel rounded-[26px] p-5 sm:p-6">
+            <h2 className="mb-3.5 text-[13px] font-semibold text-[#101216] dark:text-[#F4F6F9]">
+              人気のキーワード
+            </h2>
             <div className="flex flex-wrap gap-2">
               {SEARCH_SUGGESTIONS.map((term, idx) => (
                 <button
@@ -517,9 +524,9 @@ export function SearchView({
                   type="button"
                   onClick={() => onRunSearch(term)}
                   style={{ '--stagger-i': idx } as CSSProperties}
-                  className="hibiki-stagger-item flex h-9 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.035] px-3.5 text-xs font-medium text-[#D4D4DC] transition-all duration-150 hover:-translate-y-[1px] hover:border-white/[0.22] hover:bg-white/[0.07] hover:text-white active:scale-95"
+                  className="alu-stagger-in alu-circle-btn flex h-9 items-center gap-1.5 rounded-full px-4 text-[12px] font-medium text-[#101216] transition-transform hover:scale-[1.03] active:scale-95 dark:text-[#F4F6F9]"
                 >
-                  <Search size={13} className="text-[#E83B3B]" />
+                  <Search size={12} strokeWidth={1.9} className="text-[var(--hibiki-accent)]" />
                   <span>{term}</span>
                 </button>
               ))}
@@ -527,13 +534,15 @@ export function SearchView({
           </section>
 
           {recentSearches.length > 0 && (
-            <section>
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-[#D4D4DC]">最近の検索</h2>
+            <section className="alu-panel rounded-[26px] p-5 sm:p-6">
+              <div className="mb-3.5 flex items-center justify-between">
+                <h2 className="text-[13px] font-semibold text-[#101216] dark:text-[#F4F6F9]">
+                  最近の検索
+                </h2>
                 <button
                   type="button"
                   onClick={onClearRecent}
-                  className="text-xs text-[#72727E] transition-colors hover:text-white"
+                  className="text-[12px] text-[#6C7380] transition-colors hover:text-[var(--hibiki-accent)] dark:text-[#7C8494]"
                 >
                   履歴を消去
                 </button>
@@ -544,7 +553,7 @@ export function SearchView({
                     key={term}
                     type="button"
                     onClick={() => onRunSearch(term)}
-                    className="h-9 rounded-xl border border-white/[0.08] bg-white/[0.02] px-3.5 text-xs text-[#A4A4B0] transition-all duration-150 hover:border-white/[0.2] hover:text-white active:scale-95"
+                    className="alu-circle-btn h-9 rounded-full px-4 text-[12px] text-[#4E5460] transition-colors hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:text-white"
                   >
                     {term}
                   </button>
@@ -555,45 +564,44 @@ export function SearchView({
         </div>
       )}
 
-      {/* Search Results */}
       {query.trim() && (
         <section>
-          <div className="mb-3 flex items-baseline justify-between border-b border-white/[0.07] pb-2.5">
-            <h2 className="text-sm font-semibold text-white">
+          <div className="mb-3 flex items-baseline justify-between px-1">
+            <h2 className="font-display text-lg font-semibold text-[#101216] dark:text-white">
               「{query.trim()}」の検索結果
             </h2>
-            <span className="font-mono text-xs text-[#72727E] tabular">
+            <span className="font-mono text-[11px] text-[#6C7380] tabular dark:text-[#7C8494]">
               {loading ? '検索中...' : `${displayTracks.length}件`}
             </span>
           </div>
 
           {sourceNote && !loading && (
-            <p className="mb-4 text-xs text-[#8E8E9B]">{sourceNote}</p>
+            <p className="font-gothic mb-3 px-1 text-[12px] font-normal text-[#4E5460] dark:text-[#A6ADBB]">{sourceNote}</p>
           )}
 
           {loading ? (
-            <div className="space-y-2 py-2">
+            <div className="alu-panel space-y-2 rounded-[26px] p-4">
               {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="flex h-14 items-center gap-3 rounded-xl border border-white/[0.04] bg-white/[0.02] px-3">
-                  <div className="h-11 w-11 animate-pulse rounded-lg bg-white/[0.08]" />
+                <div key={i} className="flex h-14 items-center gap-4 px-2">
+                  <div className="h-11 w-11 animate-pulse rounded-xl bg-black/[0.08] dark:bg-white/[0.1]" />
                   <div className="flex-1 space-y-2">
-                    <div className="h-3.5 w-2/5 animate-pulse rounded bg-white/[0.09]" />
-                    <div className="h-3 w-1/4 animate-pulse rounded bg-white/[0.05]" />
+                    <div className="h-3 w-2/5 animate-pulse rounded-full bg-black/[0.08] dark:bg-white/[0.1]" />
+                    <div className="h-2.5 w-1/4 animate-pulse rounded-full bg-black/[0.05] dark:bg-white/[0.06]" />
                   </div>
                 </div>
               ))}
             </div>
           ) : displayTracks.length === 0 ? (
-            <div className="hibiki-glass rounded-2xl border border-white/[0.08] px-6 py-14 text-center">
-              <p className="text-sm font-medium text-white">
+            <div className="alu-panel rounded-[26px] px-6 py-16 text-center">
+              <p className="font-display text-base font-semibold text-[#101216] dark:text-white">
                 該当する楽曲が見つかりませんでした
               </p>
-              <p className="mt-1.5 text-xs text-[#8E8E9B]">
+              <p className="font-gothic mt-1.5 text-[13px] font-normal text-[#4E5460] dark:text-[#A6ADBB]">
                 別のキーワードを試すか、楽曲URLを直接貼り付けて再生してください。
               </p>
             </div>
           ) : (
-            <div className="space-y-1">
+            <div className="alu-panel rounded-[26px] p-2 sm:p-3.5">
               {displayTracks.map((track, idx) => (
                 <TrackRow
                   key={track.id}
@@ -673,17 +681,17 @@ export function LibraryView({
     e.target.value = '';
   };
 
+  const utilityBtnClass =
+    'alu-circle-btn flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium text-[#101216] transition-transform hover:scale-[1.03] active:scale-95 dark:text-[#F4F6F9]';
+
   return (
-    <div className="space-y-8 pb-10">
+    <div className="space-y-8 pb-14">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1
-            className="text-2xl font-bold tracking-tight text-white lg:text-4xl"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
+          <h1 className="font-display text-3xl font-bold tracking-[-0.025em] text-[#101216] dark:text-white lg:text-4xl">
             ライブラリ
           </h1>
-          <p className="mt-1.5 flex items-center gap-2 text-xs text-[#8E8E9B] tabular">
+          <p className="font-gothic mt-1.5 flex items-center gap-2 text-[12px] font-normal text-[#6C7380] tabular dark:text-[#7C8494]">
             <span>高評価 {likedTracks.length}曲</span>
             <span aria-hidden="true">·</span>
             <span>プレイリスト {userPlaylists.length}件</span>
@@ -693,28 +701,20 @@ export function LibraryView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenEqualizer}
-            className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.1] bg-white/[0.03] px-3.5 text-xs font-medium text-[#D4D4DC] transition-all duration-150 hover:border-white/[0.2] hover:bg-white/[0.07] hover:text-white active:scale-95"
-          >
-            <Sliders size={14} />
+          <button type="button" onClick={onOpenEqualizer} className={utilityBtnClass}>
+            <Sliders size={13} className="text-[var(--hibiki-accent)]" />
             <span>イコライザ</span>
           </button>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.1] bg-white/[0.03] px-3.5 text-xs font-medium text-[#D4D4DC] transition-all duration-150 hover:border-white/[0.2] hover:bg-white/[0.07] hover:text-white active:scale-95"
-          >
-            <SlidersHorizontal size={14} />
+          <button type="button" onClick={onOpenSettings} className={utilityBtnClass}>
+            <SlidersHorizontal size={13} />
             <span>再生設定</span>
           </button>
           <button
             type="button"
             onClick={onOpenShortcuts}
-            className="hidden h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.1] bg-white/[0.03] px-3.5 text-xs font-medium text-[#D4D4DC] transition-all duration-150 hover:border-white/[0.2] hover:bg-white/[0.07] hover:text-white active:scale-95 sm:flex"
+            className={`hidden sm:flex ${utilityBtnClass}`}
           >
-            <Keyboard size={14} />
+            <Keyboard size={13} />
             <span>操作</span>
           </button>
           <input
@@ -724,35 +724,27 @@ export function LibraryView({
             onChange={handleFileChange}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.1] bg-white/[0.03] px-3.5 text-xs font-medium text-[#D4D4DC] transition-all duration-150 hover:border-white/[0.2] hover:bg-white/[0.07] hover:text-white active:scale-95"
-          >
-            <Upload size={14} />
+          <button type="button" onClick={() => fileRef.current?.click()} className={utilityBtnClass}>
+            <Upload size={13} />
             <span>インポート</span>
           </button>
-          <button
-            type="button"
-            onClick={onExportBackup}
-            className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.1] bg-white/[0.03] px-3.5 text-xs font-medium text-[#D4D4DC] transition-all duration-150 hover:border-white/[0.2] hover:bg-white/[0.07] hover:text-white active:scale-95"
-          >
-            <Download size={14} />
+          <button type="button" onClick={onExportBackup} className={utilityBtnClass}>
+            <Download size={13} />
             <span>バックアップ</span>
           </button>
         </div>
       </div>
 
-      {/* Tabs */}
+      {/* Rounded Segmented Aluminum Tabs */}
       <div
-        className="flex items-center gap-2 overflow-x-auto border-b border-white/[0.07]"
+        className="alu-panel inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full p-1"
         role="tablist"
         aria-label="ライブラリタブ"
       >
         {([
-          { id: 'liked', label: `高評価の曲 (${likedTracks.length})` },
-          { id: 'playlists', label: `プレイリスト (${userPlaylists.length})` },
-          { id: 'history', label: `再生履歴 (${historyTracks.length})` },
+          { id: 'liked', label: '高評価の曲', count: likedTracks.length },
+          { id: 'playlists', label: 'プレイリスト', count: userPlaylists.length },
+          { id: 'history', label: '再生履歴', count: historyTracks.length },
         ] as const).map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -762,34 +754,33 @@ export function LibraryView({
               role="tab"
               aria-selected={active}
               onClick={() => onTabChange(tab.id)}
-              className={`relative shrink-0 whitespace-nowrap px-3.5 py-3 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${
-                active ? 'text-white' : 'text-[#8E8E9B] hover:text-white'
+              className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[12px] font-semibold transition-all duration-200 ${
+                active
+                  ? 'alu-accent-btn'
+                  : 'text-[#4E5460] hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:text-white'
               }`}
             >
-              {tab.label}
-              <span
-                aria-hidden="true"
-                className={`absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[#E83B3B] transition-all duration-200 ${
-                  active ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-50'
-                }`}
-              />
+              <span>{tab.label}</span>
+              <span className="font-mono text-[10px] opacity-80 tabular">{tab.count}</span>
             </button>
           );
         })}
       </div>
 
       {activeTab === 'liked' && (
-        <div key="tab-liked" className="hibiki-view-enter">
+        <div key="tab-liked" className="alu-view-in">
           {likedTracks.length === 0 ? (
-            <div className="hibiki-glass rounded-2xl border border-white/[0.08] px-6 py-16 text-center">
-              <Heart size={28} className="mx-auto mb-3 text-[#52525E]" />
-              <p className="text-sm font-medium text-white">高評価した楽曲はまだありません</p>
-              <p className="mt-1 text-xs text-[#8E8E9B]">
+            <div className="alu-panel rounded-[26px] px-6 py-16 text-center">
+              <Heart size={26} strokeWidth={1.5} className="mx-auto mb-3 text-[var(--hibiki-accent)] opacity-80" />
+              <p className="font-display text-base font-semibold text-[#101216] dark:text-white">
+                高評価した楽曲はまだありません
+              </p>
+              <p className="font-gothic mt-1.5 text-[13px] font-normal text-[#6C7380] dark:text-[#7C8494]">
                 気に入った曲のハートボタンを押すと、ここに自動で保存されます。
               </p>
             </div>
           ) : (
-            <div className="space-y-1">
+            <div className="alu-panel rounded-[26px] p-2 sm:p-3.5">
               {likedTracks.map((track, idx) => (
                 <TrackRow
                   key={track.id}
@@ -810,24 +801,26 @@ export function LibraryView({
       )}
 
       {activeTab === 'playlists' && (
-        <div key="tab-playlists" className="hibiki-view-enter">
+        <div key="tab-playlists" className="alu-view-in">
           {userPlaylists.length === 0 ? (
-            <div className="hibiki-glass rounded-2xl border border-white/[0.08] px-6 py-16 text-center">
-              <p className="text-sm font-medium text-white">まだマイプレイリストがありません</p>
-              <p className="mt-1 text-xs text-[#8E8E9B]">
+            <div className="alu-panel rounded-[26px] px-6 py-16 text-center">
+              <p className="font-display text-base font-semibold text-[#101216] dark:text-white">
+                まだマイプレイリストがありません
+              </p>
+              <p className="font-gothic mt-1.5 text-[13px] font-normal text-[#6C7380] dark:text-[#7C8494]">
                 お気に入りの楽曲をまとめて、自分だけのプレイリストを作成できます。
               </p>
               <button
                 type="button"
                 onClick={onCreatePlaylist}
-                className="hibiki-sheen mt-5 inline-flex h-9 items-center gap-1.5 rounded-xl bg-white px-4 text-xs font-semibold text-[#050507] transition-all hover:-translate-y-[1px] hover:bg-[#F0F0F4] active:scale-95"
+                className="alu-accent-btn alu-sheen mt-6 inline-flex h-10 items-center gap-2 rounded-full px-6 text-[13px] font-semibold transition-transform hover:scale-[1.04] active:scale-95"
               >
-                <Plus size={14} />
+                <Plus size={14} strokeWidth={2.4} />
                 <span>最初のプレイリストを作成</span>
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 lg:gap-7 xl:grid-cols-5">
               {userPlaylists.map((pl, idx) => (
                 <PlaylistCard
                   key={pl.id}
@@ -844,24 +837,28 @@ export function LibraryView({
       )}
 
       {activeTab === 'history' && (
-        <div key="tab-history" className="hibiki-view-enter">
+        <div key="tab-history" className="alu-view-in">
           {historyTracks.length === 0 ? (
-            <div className="hibiki-glass rounded-2xl border border-white/[0.08] px-6 py-16 text-center">
-              <p className="text-sm font-medium text-white">再生履歴はまだありません</p>
-              <p className="mt-1 text-xs text-[#8E8E9B]">再生した楽曲がここに記録されます。</p>
+            <div className="alu-panel rounded-[26px] px-6 py-16 text-center">
+              <p className="font-display text-base font-semibold text-[#101216] dark:text-white">
+                再生履歴はまだありません
+              </p>
+              <p className="font-gothic mt-1.5 text-[13px] font-normal text-[#6C7380] dark:text-[#7C8494]">
+                再生した楽曲がここに記録されます。
+              </p>
             </div>
           ) : (
             <div>
-              <div className="mb-3 flex justify-end">
+              <div className="mb-3 flex justify-end px-1">
                 <button
                   type="button"
                   onClick={onClearHistory}
-                  className="text-xs text-[#8E8E9B] transition-colors hover:text-white"
+                  className="font-gothic text-[12px] font-normal text-[#6C7380] transition-colors hover:text-[var(--hibiki-accent)] dark:text-[#7C8494]"
                 >
                   履歴をすべて消去
                 </button>
               </div>
-              <div className="space-y-1">
+              <div className="alu-panel rounded-[26px] p-2 sm:p-3.5">
                 {historyTracks.map((track, idx) => (
                   <TrackRow
                     key={`${track.id}-lib-hist-${idx}`}
@@ -913,49 +910,55 @@ export function PlaylistDetailView({
 }: PlaylistDetailViewProps) {
   const totalSec = getTotalDurationSec(tracks);
   const coverSrc = playlist.cover || tracks[0]?.thumbnail;
+  const coverAccent = useArtworkAccent(coverSrc, playlist.accentColor || '#48749E');
 
   return (
-    <div className="space-y-8 pb-10">
-      <section className="hibiki-glass relative overflow-hidden rounded-3xl border border-white/[0.09] p-6 sm:p-9">
+    <div className="space-y-8 pb-14">
+      <section className="alu-panel alu-brushed relative overflow-hidden rounded-[28px] p-6 sm:p-8 lg:rounded-[34px]">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full opacity-25 blur-[90px]"
-          style={{ backgroundColor: playlist.accentColor }}
+          className="pointer-events-none absolute -top-20 -right-16 h-72 w-72 rounded-full opacity-28 blur-[80px]"
+          style={{ backgroundColor: coverAccent }}
         />
 
-        <div className="relative z-10 flex flex-col gap-6 sm:flex-row sm:items-end">
-          <div className="relative flex w-48 shrink-0 items-center sm:w-52">
-            <div
-              aria-hidden="true"
-              className={`hibiki-vinyl-disc absolute right-0 aspect-square w-[82%] rounded-full ${
-                isPlaying ? 'hibiki-spin-disc' : ''
-              }`}
-            />
-            <div className="relative z-10 aspect-square w-[84%] overflow-hidden rounded-2xl border border-white/[0.16] shadow-[0_24px_48px_rgba(0,0,0,0.72)]">
+        <div className="relative z-10 flex flex-col items-center gap-6 text-center sm:flex-row sm:items-center sm:gap-9 sm:text-left">
+          <div className="alu-panel alu-plate-shadow relative h-44 w-44 shrink-0 rounded-full p-2 sm:h-52 sm:w-52">
+            <div className="relative h-full w-full overflow-hidden rounded-full">
               <ArtworkImage
                 src={coverSrc}
                 alt={playlist.title}
-                accentColor={playlist.accentColor}
+                accentColor={coverAccent}
                 className="h-full w-full"
-                iconSize={44}
+                iconSize={40}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-white/25"
               />
             </div>
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-medium text-[#FF5A5A]">
-              {playlist.isCurated ? 'セレクション' : 'マイプレイリスト'}
+            <div className="font-gothic inline-flex items-center gap-2 text-[11px] font-medium tracking-[0.06em] text-[#4E5460] dark:text-[#A6ADBB]">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: coverAccent }}
+              />
+              <span>{playlist.isCurated ? 'セレクション' : 'マイプレイリスト'}</span>
             </div>
             <h1
-              className="mt-1.5 text-2xl font-bold tracking-tight text-white sm:text-4xl"
-              style={{ textWrap: 'balance', fontFamily: 'var(--font-display)' }}
+              className="font-display mt-2 text-3xl font-bold leading-[1.14] tracking-[-0.025em] text-[#101216] dark:text-white sm:text-4xl lg:text-5xl"
+              style={{ textWrap: 'balance' }}
             >
               {playlist.title}
             </h1>
             {playlist.description && (
-              <p className="mt-2 max-w-2xl text-sm text-[#B4B4C2]">{playlist.description}</p>
+              <p className="font-gothic mt-2.5 max-w-2xl text-[13px] font-normal leading-relaxed text-[#4E5460] dark:text-[#A6ADBB] sm:text-[14px]">
+                {playlist.description}
+              </p>
             )}
-            <div className="mt-3 flex items-center gap-2 text-xs text-[#8E8E9B] tabular">
+            <div className="mt-3 flex items-center justify-center gap-2 font-mono text-[12px] text-[#6C7380] tabular dark:text-[#7C8494] sm:justify-start">
               <span>{tracks.length}曲</span>
               {totalSec > 0 && (
                 <>
@@ -965,23 +968,23 @@ export function PlaylistDetailView({
               )}
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:justify-start sm:gap-3">
               <button
                 type="button"
                 disabled={tracks.length === 0}
                 onClick={() => onPlayAll(false)}
-                className="hibiki-sheen flex h-10 items-center gap-2 whitespace-nowrap rounded-full bg-[#E83B3B] px-6 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(232,59,59,0.35)] transition-all duration-150 hover:-translate-y-[1px] hover:bg-[#FF4D4D] active:scale-95 disabled:opacity-40"
+                className="alu-accent-btn alu-sheen flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-7 text-[13px] font-semibold transition-transform hover:scale-[1.04] active:scale-95 disabled:opacity-40"
               >
-                <Play size={16} className="translate-x-[1px] fill-white" />
+                <Play size={14} className="translate-x-[1px] fill-current" />
                 <span>すべて再生</span>
               </button>
               <button
                 type="button"
                 disabled={tracks.length < 2}
                 onClick={() => onPlayAll(true)}
-                className="flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.14] bg-white/[0.04] px-5 text-sm font-medium text-white transition-all duration-150 hover:border-white/[0.25] hover:bg-white/[0.09] active:scale-95 disabled:opacity-40"
+                className="alu-circle-btn flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-6 text-[13px] font-medium text-[#101216] transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-40 dark:text-white"
               >
-                <Shuffle size={15} />
+                <Shuffle size={14} />
                 <span>シャッフル</span>
               </button>
 
@@ -990,7 +993,7 @@ export function PlaylistDetailView({
                   type="button"
                   onClick={onEditPlaylist}
                   aria-label="プレイリストを編集"
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.03] text-[#A4A4B0] transition-all hover:bg-white/[0.08] hover:text-white active:scale-95"
+                  className="alu-circle-btn flex h-11 w-11 items-center justify-center rounded-full text-[#4E5460] transition-transform hover:scale-105 hover:text-[#101216] active:scale-95 dark:text-[#A6ADBB] dark:hover:text-white"
                 >
                   <Pencil size={15} />
                 </button>
@@ -1000,7 +1003,7 @@ export function PlaylistDetailView({
                   type="button"
                   onClick={onDeletePlaylist}
                   aria-label="プレイリストを削除"
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.03] text-[#A4A4B0] transition-all hover:border-[#E83B3B]/40 hover:bg-[#E83B3B]/15 hover:text-[#F87171] active:scale-95"
+                  className="alu-circle-btn flex h-11 w-11 items-center justify-center rounded-full text-[#4E5460] transition-transform hover:scale-105 hover:text-[var(--hibiki-accent)] active:scale-95 dark:text-[#A6ADBB]"
                 >
                   <Trash2 size={15} />
                 </button>
@@ -1012,14 +1015,16 @@ export function PlaylistDetailView({
 
       <section>
         {tracks.length === 0 ? (
-          <div className="hibiki-glass rounded-2xl border border-white/[0.08] px-6 py-16 text-center">
-            <p className="text-sm font-medium text-white">まだ曲が追加されていません</p>
-            <p className="mt-1 text-xs text-[#8E8E9B]">
+          <div className="alu-panel rounded-[26px] px-6 py-16 text-center">
+            <p className="font-display text-base font-semibold text-[#101216] dark:text-white">
+              まだ曲が追加されていません
+            </p>
+            <p className="font-gothic mt-1.5 text-[13px] font-normal text-[#6C7380] dark:text-[#7C8494]">
               ホームや検索から、各楽曲の「+」ボタンでこのプレイリストに追加できます。
             </p>
           </div>
         ) : (
-          <div className="space-y-1">
+          <div className="alu-panel rounded-[26px] p-2 sm:p-3.5">
             {tracks.map((track, idx) => (
               <TrackRow
                 key={`${track.id}-${idx}`}

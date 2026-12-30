@@ -122,23 +122,23 @@ function VerticalEqFader({
           onChange(clampEqDb(value + delta));
         }
       }}
-      className="group relative flex h-28 w-full max-w-[44px] cursor-pointer touch-none select-none items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E83B3B]"
+      className="group relative flex h-28 w-full max-w-[44px] cursor-pointer touch-none select-none items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#09090B] dark:focus-visible:ring-[#F4F4F6]"
     >
-      {/* Track background */}
-      <div className="pointer-events-none relative h-full w-[4px] rounded-full bg-white/[0.14]">
-        {/* Center 0dB reference tick */}
+      {/* Ultra-slender architectural fader rail */}
+      <div className="pointer-events-none relative h-full w-[2px] rounded-full bg-black/[0.12] dark:bg-white/[0.14]">
+        {/* Center 0dB hairline reference tick */}
         <div
           aria-hidden="true"
-          className="absolute left-1/2 top-1/2 h-px w-3.5 -translate-x-1/2 -translate-y-1/2 bg-white/[0.28]"
+          className="absolute left-1/2 top-1/2 h-px w-3.5 -translate-x-1/2 -translate-y-1/2 bg-black/[0.26] dark:bg-white/[0.28]"
         />
-        {/* Active boost/cut fill extending from 0dB center */}
+        {/* Active boost/cut accent filament */}
         {fillHeight > 0.5 && (
           <div
             aria-hidden="true"
             className={`absolute inset-x-0 rounded-full ${
               enabled
-                ? 'bg-gradient-to-t from-[#E83B3B] to-[#FF5A5A] shadow-[0_0_10px_rgba(232,59,59,0.5)]'
-                : 'bg-[#72727E]'
+                ? 'bg-[var(--hibiki-accent)]'
+                : 'bg-[#71717A]/60 dark:bg-[#71717A]/60'
             }`}
             style={{
               bottom: `${fillBottom}%`,
@@ -148,13 +148,13 @@ function VerticalEqFader({
         )}
       </div>
 
-      {/* Draggable thumb */}
+      {/* Machined precision cap */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute left-1/2 h-4 w-4 -translate-x-1/2 translate-y-1/2 rounded-full border shadow-lg transition-transform duration-100 group-hover:scale-115 ${
+        className={`pointer-events-none absolute left-1/2 h-3.5 w-3.5 -translate-x-1/2 translate-y-1/2 rounded-full border-2 transition-transform duration-150 group-hover:scale-115 ${
           enabled
-            ? 'border-white/50 bg-[#F5F5F7] shadow-[0_0_12px_rgba(232,59,59,0.35)]'
-            : 'border-white/20 bg-[#A4A4B0]'
+            ? 'border-[var(--hibiki-accent)] bg-[#FFFFFF] shadow-[0_2px_10px_rgba(var(--hibiki-accent-rgb),0.4)] dark:bg-[#14161B]'
+            : 'border-black/25 bg-[#E4E4E7] dark:border-white/25 dark:bg-[#1E1E22]'
         }`}
         style={{ bottom: `${pct}%` }}
       />
@@ -210,7 +210,6 @@ export function EqualizerModal({
 
   useEffect(() => () => stopAudition(), []);
 
-  // Update live BiquadFilterNode graph parameters whenever slider values change
   useEffect(() => {
     const ctx = audioCtxRef.current;
     if (!ctx || !preampNodeRef.current) return;
@@ -346,37 +345,36 @@ export function EqualizerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="equalizer-modal-title"
-      className="hibiki-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+      className="mono-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-md dark:bg-black/75"
       onClick={onClose}
     >
       <div
-        className="hibiki-modal-panel hibiki-glass max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/[0.12] p-5 sm:p-6"
+        className="mono-modal-panel mono-sheet max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6 sm:p-7"
         onClick={(e) => e.stopPropagation()}
         onPointerDown={triggerResumeIfPlaying}
       >
-        <div className="mb-5 flex items-center justify-between gap-3">
+        <div className="mb-6 flex items-center justify-between gap-3 border-b border-black/[0.08] pb-4 dark:border-white/[0.09]">
           <div className="flex items-center gap-2.5">
-            <Sliders size={18} className="text-[#E83B3B]" />
+            <Sliders size={15} strokeWidth={1.6} className="text-[#09090B] dark:text-[#F4F4F6]" />
             <h2
               id="equalizer-modal-title"
-              className="text-lg font-bold text-white"
-              style={{ fontFamily: 'var(--font-display)' }}
+              className="font-display text-lg font-semibold text-[#09090B] dark:text-[#F4F4F6]"
             >
               カスタムイコライザ
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               role="switch"
               aria-checked={settings.enabled}
               aria-label="イコライザ有効切替"
               onClick={() => onChange({ ...settings, enabled: !settings.enabled })}
-              className={`h-8 whitespace-nowrap rounded-xl border px-3.5 text-xs font-semibold transition-all duration-150 active:scale-95 ${
+              className={`h-7 whitespace-nowrap rounded-full px-3.5 font-mono text-[10px] font-semibold tracking-[0.12em] transition-colors ${
                 settings.enabled
-                  ? 'border-[#E83B3B]/70 bg-[#E83B3B]/20 text-white shadow-[0_0_16px_rgba(232,59,59,0.25)]'
-                  : 'border-white/[0.12] bg-[#0B0B0F] text-[#8E8E9B]'
+                  ? 'alu-accent-btn'
+                  : 'border border-black/[0.14] text-[#71717A] hover:border-black/[0.3] dark:border-white/[0.16] dark:hover:border-white/[0.32]'
               }`}
             >
               {settings.enabled ? 'ON' : 'OFF'}
@@ -385,17 +383,17 @@ export function EqualizerModal({
               type="button"
               onClick={onClose}
               aria-label="閉じる"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8E8E9B] transition-colors hover:bg-white/[0.08] hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-[#52525B] transition-colors hover:bg-black/[0.05] hover:text-[#09090B] dark:text-[#A1A1AA] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]"
             >
-              <X size={18} />
+              <X size={17} strokeWidth={1.5} />
             </button>
           </div>
         </div>
 
         {/* Presets & Test Tone */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <label htmlFor="eq-preset-select" className="text-xs text-[#A4A4B0]">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <label htmlFor="eq-preset-select" className="text-[11px] font-medium tracking-[0.06em] text-[#71717A]">
               プリセット
             </label>
             <select
@@ -404,10 +402,10 @@ export function EqualizerModal({
               onPointerDown={triggerResumeIfPlaying}
               onTouchStart={triggerResumeIfPlaying}
               onChange={(e) => handlePresetChange(e.target.value)}
-              className="h-8 rounded-lg border border-white/[0.12] bg-[#0B0B0F] px-2.5 text-xs text-white focus:border-white/[0.28] focus:outline-none"
+              className="h-8 border-b border-black/[0.18] bg-transparent px-1 text-[12px] font-medium text-[#09090B] focus:border-[#09090B] focus:outline-none dark:border-white/[0.2] dark:text-[#F4F4F6] dark:focus:border-[#F4F4F6]"
             >
               {EQ_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
+                <option key={p.id} value={p.id} className="bg-[#FFFFFF] text-[#09090B] dark:bg-[#0C0C0F] dark:text-[#F4F4F6]">
                   {p.name}
                 </option>
               ))}
@@ -418,28 +416,28 @@ export function EqualizerModal({
             <button
               type="button"
               onClick={toggleAudition}
-              className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition-all duration-150 active:scale-95 ${
+              className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[11px] font-medium tracking-[0.04em] transition-colors ${
                 auditioning
-                  ? 'border-[#E83B3B]/70 bg-[#E83B3B]/20 text-white'
-                  : 'border-white/[0.12] text-[#D4D4DC] hover:bg-white/[0.06] hover:text-white'
+                  ? 'alu-accent-btn'
+                  : 'border border-black/[0.12] text-[#52525B] hover:border-black/[0.28] hover:text-[#09090B] dark:border-white/[0.14] dark:text-[#A1A1AA] dark:hover:border-white/[0.3] dark:hover:text-[#F4F4F6]'
               }`}
             >
-              {auditioning ? <VolumeX size={13} /> : <Volume2 size={13} />}
+              {auditioning ? <VolumeX size={12} strokeWidth={1.6} /> : <Volume2 size={12} strokeWidth={1.6} />}
               <span>{auditioning ? 'テスト音停止' : 'テスト音で試聴'}</span>
             </button>
             <button
               type="button"
               onClick={() => onChange(DEFAULT_EQ_SETTINGS)}
-              className="flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.12] px-2.5 text-xs text-[#A4A4B0] transition-colors hover:bg-white/[0.06] hover:text-white"
+              className="flex h-8 items-center gap-1 whitespace-nowrap rounded-full border border-black/[0.12] px-3 text-[11px] text-[#52525B] transition-colors hover:border-black/[0.28] hover:text-[#09090B] dark:border-white/[0.14] dark:text-[#A1A1AA] dark:hover:border-white/[0.3] dark:hover:text-[#F4F4F6]"
             >
-              <RotateCcw size={12} />
+              <RotateCcw size={11} strokeWidth={1.6} />
               <span>リセット</span>
             </button>
           </div>
         </div>
 
-        {/* Live Acoustic Response Graph */}
-        <div className="mb-5 overflow-hidden rounded-xl border border-white/[0.08] bg-[#08080C] p-3 shadow-[inset_0_2px_12px_rgba(0,0,0,0.65)]">
+        {/* Acoustic Response Curve (Dynamic Accent) */}
+        <div className="mb-6 overflow-hidden rounded-2xl border border-black/[0.08] bg-[#E3E7EC] p-3.5 text-[var(--hibiki-accent)] dark:border-white/[0.09] dark:bg-[#0B0C0F]">
           <svg
             viewBox="0 0 420 104"
             className="h-24 w-full"
@@ -448,26 +446,46 @@ export function EqualizerModal({
           >
             <defs>
               <linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#E83B3B" stopOpacity={settings.enabled ? '0.38' : '0.08'} />
-                <stop offset="100%" stopColor="#E83B3B" stopOpacity="0" />
+                <stop offset="0%" stopColor="currentColor" stopOpacity={settings.enabled ? '0.2' : '0.05'} />
+                <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
               </linearGradient>
               <filter id="eqGlow" filterUnits="userSpaceOnUse" x="-20" y="-20" width="460" height="144">
-                <feGaussianBlur stdDeviation="2.5" result="blur" />
+                <feGaussianBlur stdDeviation="2.2" result="blur" />
                 <feMerge>
                   <feMergeNode in="blur" />
                   <feMergeNode in="SourceGraphic" />
                 </feMerge>
               </filter>
             </defs>
-            <line x1="0" y1="20" x2="420" y2="20" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
-            <line x1="0" y1="52" x2="420" y2="52" stroke="rgba(255,255,255,0.16)" />
-            <line x1="0" y1="84" x2="420" y2="84" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+            <line
+              x1="0"
+              y1="20"
+              x2="420"
+              y2="20"
+              className="stroke-black/[0.07] dark:stroke-white/[0.06]"
+              strokeDasharray="2 4"
+            />
+            <line
+              x1="0"
+              y1="52"
+              x2="420"
+              y2="52"
+              className="stroke-black/[0.18] dark:stroke-white/[0.18]"
+            />
+            <line
+              x1="0"
+              y1="84"
+              x2="420"
+              y2="84"
+              className="stroke-black/[0.07] dark:stroke-white/[0.06]"
+              strokeDasharray="2 4"
+            />
             <path d={curvePath.area} fill="url(#eqFill)" />
             <path
               d={curvePath.line}
               fill="none"
-              stroke={settings.enabled ? '#FF4D4D' : '#72727E'}
-              strokeWidth="2.4"
+              className={settings.enabled ? 'stroke-current' : 'stroke-[#71717A]'}
+              strokeWidth="1.9"
               strokeLinecap="round"
               strokeLinejoin="round"
               filter={settings.enabled ? 'url(#eqGlow)' : undefined}
@@ -475,11 +493,10 @@ export function EqualizerModal({
           </svg>
         </div>
 
-        {/* 5-Band Sliders + Preamp */}
-        <div className="grid grid-cols-6 gap-1.5 rounded-xl border border-white/[0.08] bg-[#0A0A0E] p-3 sm:gap-2 sm:p-4">
-          {/* Preamp */}
-          <div className="flex flex-col items-center gap-2 border-r border-white/[0.08] pr-1.5 sm:pr-2">
-            <span className="font-mono text-[11px] text-[#D4D4DC] tabular">
+        {/* 5-Band Precision Faders + Preamp */}
+        <div className="grid grid-cols-6 gap-1.5 rounded-xl border border-black/[0.08] bg-[#F2F2F4]/80 px-2.5 py-4 dark:border-white/[0.09] dark:bg-[#050506] sm:gap-2 sm:px-4">
+          <div className="flex flex-col items-center gap-2 border-r border-black/[0.08] pr-1.5 dark:border-white/[0.09] sm:pr-2">
+            <span className="font-mono text-[10px] text-[#52525B] tabular dark:text-[#A1A1AA]">
               {settings.preampDb > 0 ? `+${settings.preampDb}` : settings.preampDb}dB
             </span>
             <div className="flex h-32 w-full items-center justify-center py-2">
@@ -498,14 +515,14 @@ export function EqualizerModal({
                 }
               />
             </div>
-            <span className="text-[11px] font-medium text-[#8E8E9B]">Preamp</span>
+            <span className="text-[10px] tracking-[0.04em] text-[#71717A]">Preamp</span>
           </div>
 
           {EQ_BANDS.map((band, idx) => {
             const val = settings.bands[idx] ?? 0;
             return (
               <div key={band.freq} className="flex flex-col items-center gap-2">
-                <span className="font-mono text-[11px] text-white tabular">
+                <span className="font-mono text-[10px] text-[#09090B] tabular dark:text-[#F4F4F6]">
                   {val > 0 ? `+${val}` : val}dB
                 </span>
                 <div className="flex h-32 w-full items-center justify-center py-2">
@@ -517,28 +534,28 @@ export function EqualizerModal({
                     onChange={(nextDb) => handleBandChange(idx, nextDb)}
                   />
                 </div>
-                <span className="font-mono text-[11px] text-[#A4A4B0]">{band.label}</span>
+                <span className="font-mono text-[10px] text-[#52525B] dark:text-[#A1A1AA]">{band.label}</span>
               </div>
             );
           })}
         </div>
 
         {(eqRuntimeState === 'suspended' || eqRuntimeState === 'interrupted') && isLiveAudioActive && onResumeEq && (
-          <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#E83B3B]/45 bg-[#E83B3B]/10 px-3.5 py-2.5">
-            <span className="text-[11px] text-white">
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-black/[0.14] bg-black/[0.04] px-3.5 py-2.5 dark:border-white/[0.16] dark:bg-white/[0.05]">
+            <span className="text-[11px] text-[#09090B] dark:text-[#F4F4F6]">
               ブラウザの制限でイコライザが一時停止しています。
             </span>
             <button
               type="button"
               onClick={onResumeEq}
-              className="shrink-0 rounded-lg bg-[#E83B3B] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#FF4D4D]"
+              className="alu-accent-btn shrink-0 rounded-full px-3.5 py-1 text-[10px] font-semibold tracking-[0.08em]"
             >
               有効化
             </button>
           </div>
         )}
 
-        <p className="mt-3.5 text-[11px] leading-relaxed text-[#A4A4B0]">
+        <p className="font-gothic mt-4 text-[11px] font-normal leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
           {eqRuntimeState === 'unavailable'
             ? 'このブラウザ環境では再生ストリームへのリアルタイムEQ接続を利用できませんでした。「テスト音で試聴」では特性を確認できます。'
             : isLiveAudioActive

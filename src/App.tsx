@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CURATED_PLAYLISTS, PRESET_PLAYLIST_TRACKS } from './data/catalog';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useYouTubePlayer } from './hooks/useYouTubePlayer';
@@ -14,6 +14,7 @@ import { NowPlayingOverlay } from './components/NowPlayingOverlay';
 import { PlayerBar } from './components/PlayerBar';
 import { TopBar } from './components/TopBar';
 import { ExploreView, HomeView, LibraryView, PlaylistDetailView, SearchView } from './components/Views';
+import { useArtworkAccent } from './hooks/useArtworkAccent';
 import { useBackgroundMediaSession } from './hooks/useBackgroundMediaSession';
 import type {
   EqSettings,
@@ -42,6 +43,7 @@ import {
   pickRandomEditorialPlaylist,
 } from './utils/musicUtils';
 import { cancelBackgroundPrefetches, prefetchStream } from './utils/streamPrefetch';
+import { getAccentContrastInk, parseHexRgb } from './utils/swipeGestures';
 
 export default function App() {
   // Navigation & Views
@@ -68,6 +70,20 @@ export default function App() {
   const [musicOnlySearch, setMusicOnlySearch] = useLocalStorage<boolean>('hibiki_music_only_search', true);
   const [rawEqSettings, setEqSettings] = useLocalStorage<EqSettings>('hibiki_eq_settings', DEFAULT_EQ_SETTINGS);
   const eqSettings = useMemo(() => normalizeEqSettings(rawEqSettings), [rawEqSettings]);
+  const [theme, setTheme] = useLocalStorage<'light' | 'dark'>('hibiki_theme', 'dark');
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const meta = document.getElementById('hibiki-theme-color');
+    if (meta) {
+      meta.setAttribute('content', isDark ? '#0E0F12' : '#E9ECEF');
+    }
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, [setTheme]);
 
   // Live Playback State
   const [queue, setQueue] = useState<Track[]>([]);
@@ -578,7 +594,7 @@ export default function App() {
         id: `pl-${Date.now()}`,
         title,
         description,
-        accentColor: '#E83B3B',
+        accentColor: '#48749E',
         trackIds: playlistTargetTrack ? [playlistTargetTrack.id] : [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -694,7 +710,7 @@ export default function App() {
           durationSec: 0,
           thumbnail,
           genre: 'ダイレクト再生',
-          accentColor: '#E83B3B',
+          accentColor: '#48749E',
           source: 'direct',
         };
         setSearchResults([directTrack]);
@@ -931,22 +947,38 @@ export default function App() {
     [setUserPlaylists, setLikedIds, setHistoryTracks, setSavedTracks, showToast]
   );
 
-  const ambientColor = currentTrack?.accentColor || featuredPlaylist?.accentColor || '#E83B3B';
+  const featuredCover = useMemo(() => {
+    if (!featuredPlaylist) return undefined;
+    if (featuredPlaylist.cover) return featuredPlaylist.cover;
+    const firstId = featuredPlaylist.trackIds[0];
+    return firstId ? trackMap.get(firstId)?.thumbnail : undefined;
+  }, [featuredPlaylist, trackMap]);
+
+  const activeArtworkSrc = currentTrack?.thumbnail || featuredCover;
+  const fallbackAccentHex = currentTrack?.accentColor || featuredPlaylist?.accentColor || '#48749E';
+  const accentHex = useArtworkAccent(activeArtworkSrc, fallbackAccentHex);
+  const [accentR, accentG, accentB] = parseHexRgb(accentHex);
+  const accentInk = getAccentContrastInk(accentHex);
+  const rootAccentStyle = {
+    '--hibiki-accent': accentHex,
+    '--hibiki-accent-rgb': `${accentR}, ${accentG}, ${accentB}`,
+    '--hibiki-accent-ink': accentInk,
+  } as CSSProperties;
 
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-[#060608] text-[#F5F5F7]">
-      {/* Atmospheric Stage Backdrop */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        <div
-          className="hibiki-ambient-drift absolute -top-40 left-[15%] h-[520px] w-[520px] rounded-full opacity-18 blur-[140px] transition-colors duration-1000"
-          style={{ backgroundColor: ambientColor }}
-        />
-        <div
-          className="hibiki-ambient-drift absolute -bottom-44 right-[8%] h-[420px] w-[420px] rounded-full opacity-12 blur-[140px]"
-          style={{ backgroundColor: '#E83B3B', animationDelay: '-8s' }}
-        />
-        <div className="hibiki-grid-bg absolute inset-0" />
-      </div>
+    <div
+      style={rootAccentStyle}
+      className="relative flex h-screen w-full overflow-hidden bg-[#E9ECEF] text-[#101216] dark:bg-[#0E0F12] dark:text-[#F4F6F9]"
+    >
+      {/* Subtle static ambient accent wash on brushed aluminum canvas */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(62% 52% at 86% 6%, rgba(var(--hibiki-accent-rgb), 0.16) 0%, transparent 72%), radial-gradient(48% 42% at 12% 96%, rgba(var(--hibiki-accent-rgb), 0.11) 0%, transparent 72%)',
+        }}
+      />
 
       {/* Full-Width Spatial Shell */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -955,6 +987,8 @@ export default function App() {
           searchInputRef={searchInputRef}
           searchQuery={searchQuery}
           isPlaying={isPlaying}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
           onNavigate={(view) => {
             setActiveView(view);
             setPendingDeletePlaylistId(null);
@@ -973,10 +1007,10 @@ export default function App() {
           }}
         />
 
-        <main className="flex-1 overflow-x-hidden overflow-y-auto px-4 pt-5 pb-[138px] lg:px-8 lg:pt-7 lg:pb-[128px]">
+        <main className="flex-1 overflow-x-hidden overflow-y-auto px-4 pt-3 pb-[154px] sm:px-8 lg:px-12 lg:pt-6 lg:pb-[118px]">
           <div
             key={`${activeView}-${activePlaylistId || 'root'}`}
-            className="hibiki-view-enter mx-auto w-full max-w-[1380px]"
+            className="alu-view-in mx-auto w-full max-w-[1440px]"
           >
             {activeView === 'home' && (
               <HomeView
@@ -1089,20 +1123,20 @@ export default function App() {
             {activeView === 'playlist' && activePlaylist && (
               <div>
                 {pendingDeletePlaylistId === activePlaylist.id && (
-                  <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E83B3B]/35 bg-[#E83B3B]/10 px-4 py-3 text-sm">
+                  <div className="alu-panel mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5 text-[13px] text-[#101216] dark:text-[#F4F6F9]">
                     <span>「{activePlaylist.title}」を削除しますか？</span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => setPendingDeletePlaylistId(null)}
-                        className="rounded-md px-3 py-1.5 text-xs text-[#D4D4D8] hover:bg-white/[0.08]"
+                        className="alu-circle-btn rounded-full px-3.5 py-1.5 text-[11px] font-medium text-[#4E5460] transition-colors hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:text-[#F4F6F9]"
                       >
                         キャンセル
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeletePlaylist(activePlaylist.id)}
-                        className="rounded-md bg-[#E83B3B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#F24C4C]"
+                        className="alu-accent-btn rounded-full px-4 py-1.5 text-[11px] font-semibold transition-transform hover:scale-[1.03] active:scale-[0.97]"
                       >
                         削除する
                       </button>
@@ -1297,6 +1331,8 @@ export default function App() {
         backgroundPlay={backgroundPlay}
         musicOnlySearch={musicOnlySearch}
         eqEnabled={eqSettings.enabled}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onClose={() => setSettingsOpen(false)}
         onGasProxyUrlChange={setGasProxyUrl}
         onAutoPlayNextChange={setAutoPlayNext}
@@ -1319,12 +1355,12 @@ export default function App() {
         }}
       />
 
-      {/* Subtle Toast Notification */}
+      {/* Minimal Toast Notification */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="hibiki-toast-enter hibiki-glass fixed bottom-[124px] left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-xl border border-white/[0.14] px-4 py-2.5 text-xs font-medium text-white shadow-2xl lg:bottom-[104px]"
+          className="mono-toast-enter alu-sheet fixed bottom-[144px] left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-5 py-2.5 text-[12px] font-medium tracking-[0.02em] text-[#101216] dark:text-[#F4F6F9] lg:bottom-[104px]"
         >
           {toast}
         </div>

@@ -28,7 +28,7 @@ export const PRESET_PLAYLIST_TRACKS: Track[] = [
     thumbnail: COVER_CITY_POP,
     genre: 'シティ・ポップ',
     year: 1984,
-    accentColor: '#C26A63',
+    accentColor: '#5B7A99',
     source: 'curated',
   },
   {
@@ -41,7 +41,7 @@ export const PRESET_PLAYLIST_TRACKS: Track[] = [
     thumbnail: COVER_CITY_POP,
     genre: 'シティ・ポップ',
     year: 1979,
-    accentColor: '#C26A63',
+    accentColor: '#5B7A99',
     source: 'curated',
   },
   {
@@ -145,7 +145,7 @@ export const PRESET_PLAYLIST_TRACKS: Track[] = [
     thumbnail: HERO_BANNER_IMAGE,
     genre: 'J-Pop',
     year: 2019,
-    accentColor: '#B84A4A',
+    accentColor: '#48749E',
     source: 'curated',
   },
   {
@@ -210,7 +210,7 @@ export const PRESET_PLAYLIST_TRACKS: Track[] = [
     thumbnail: COVER_CITY_POP,
     genre: 'ピアノ・クラシック',
     year: 1999,
-    accentColor: '#C26A63',
+    accentColor: '#5B7A99',
     source: 'curated',
   },
   {
@@ -236,7 +236,7 @@ export const PRESET_PLAYLIST_TRACKS: Track[] = [
     isLive: true,
     thumbnail: HERO_BANNER_IMAGE,
     genre: 'アンビエント・チル',
-    accentColor: '#B84A4A',
+    accentColor: '#48749E',
     source: 'curated',
   },
 ];
@@ -247,7 +247,7 @@ export const CURATED_PLAYLISTS: Playlist[] = [
     title: '深夜の東京ハイウェイ',
     description: '雨の夜や作業時間に馴染む、都会的なシティ・ポップとローファイ。',
     cover: HERO_BANNER_IMAGE,
-    accentColor: '#B84A4A',
+    accentColor: '#48749E',
     trackIds: ['cur-mayonaka', 'cur-plastic-love', 'cur-luvsic', 'cur-shinunoga', 'cur-synthwave-radio'],
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
@@ -269,7 +269,7 @@ export const CURATED_PLAYLISTS: Playlist[] = [
     title: '黄昏のコーストライン',
     description: '夕暮れの海辺を思い起こす、ノスタルジックなメロディと名曲たち。',
     cover: COVER_CITY_POP,
-    accentColor: '#C26A63',
+    accentColor: '#5B7A99',
     trackIds: ['cur-plastic-love', 'cur-mayonaka', 'cur-kirari', 'cur-summer'],
     createdAt: 1700000000002,
     updatedAt: 1700000000002,

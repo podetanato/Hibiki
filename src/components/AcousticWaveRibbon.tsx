@@ -6,59 +6,53 @@ interface AcousticWaveRibbonProps {
 
 export function AcousticWaveRibbon({
   playing = false,
-  accentColor = '#E83B3B',
-  className = 'h-12 w-full',
+  accentColor,
+  className = 'h-8 w-full',
 }: AcousticWaveRibbonProps) {
   return (
     <div aria-hidden="true" className={`pointer-events-none relative overflow-hidden ${className}`}>
-      {/* Primary harmonic wave */}
       <div
-        className={`flex h-full w-[200%] items-center transition-opacity duration-500 ${
-          playing ? 'hibiki-wave-glide opacity-75' : 'hibiki-wave-glide-paused opacity-25'
+        className={`flex h-full w-[200%] items-center transition-opacity duration-700 ${
+          playing ? 'mono-wave-glide opacity-80' : 'mono-wave-glide-paused opacity-35'
         }`}
       >
         <svg viewBox="0 0 1200 60" preserveAspectRatio="none" className="h-full w-1/2">
           <path
-            d="M0,30 C100,8 200,52 300,30 C400,8 500,52 600,30 C700,8 800,52 900,30 C1000,8 1100,52 1200,30"
+            d="M0,30 C120,10 240,50 360,30 C480,10 600,50 720,30 C840,10 960,50 1080,30 C1140,20 1170,25 1200,30"
             fill="none"
-            stroke={accentColor}
-            strokeWidth="1.6"
-            strokeOpacity="0.8"
+            stroke={accentColor || 'currentColor'}
+            strokeWidth="1.2"
           />
         </svg>
         <svg viewBox="0 0 1200 60" preserveAspectRatio="none" className="h-full w-1/2">
           <path
-            d="M0,30 C100,8 200,52 300,30 C400,8 500,52 600,30 C700,8 800,52 900,30 C1000,8 1100,52 1200,30"
+            d="M0,30 C120,10 240,50 360,30 C480,10 600,50 720,30 C840,10 960,50 1080,30 C1140,20 1170,25 1200,30"
             fill="none"
-            stroke={accentColor}
-            strokeWidth="1.6"
-            strokeOpacity="0.8"
+            stroke={accentColor || 'currentColor'}
+            strokeWidth="1.2"
           />
         </svg>
       </div>
 
-      {/* Counter-phase secondary shimmer wave */}
       <div
-        className={`absolute inset-0 flex h-full w-[200%] items-center transition-opacity duration-500 ${
-          playing ? 'hibiki-wave-glide-rev opacity-45' : 'hibiki-wave-glide-rev-paused opacity-15'
+        className={`absolute inset-0 flex h-full w-[200%] items-center transition-opacity duration-700 ${
+          playing ? 'mono-wave-glide-rev opacity-45' : 'mono-wave-glide-rev-paused opacity-20'
         }`}
       >
         <svg viewBox="0 0 1200 60" preserveAspectRatio="none" className="h-full w-1/2">
           <path
-            d="M0,30 C150,50 300,10 450,30 C600,50 750,10 900,30 C1050,50 1125,20 1200,30"
+            d="M0,30 C180,48 360,12 540,30 C720,48 900,12 1080,30 C1140,36 1170,32 1200,30"
             fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="1"
-            strokeOpacity="0.45"
+            className="stroke-[#09090B]/40 dark:stroke-white/45"
+            strokeWidth="0.9"
           />
         </svg>
         <svg viewBox="0 0 1200 60" preserveAspectRatio="none" className="h-full w-1/2">
           <path
-            d="M0,30 C150,50 300,10 450,30 C600,50 750,10 900,30 C1050,50 1125,20 1200,30"
+            d="M0,30 C180,48 360,12 540,30 C720,48 900,12 1080,30 C1140,36 1170,32 1200,30"
             fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="1"
-            strokeOpacity="0.45"
+            className="stroke-[#09090B]/40 dark:stroke-white/45"
+            strokeWidth="0.9"
           />
         </svg>
       </div>

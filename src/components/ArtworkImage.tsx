@@ -13,7 +13,7 @@ interface ArtworkImageProps {
 export function ArtworkImage({
   src,
   alt,
-  accentColor = '#3F3F46',
+  accentColor = '#71717A',
   className = '',
   imgClassName = '',
   iconSize = 24,
@@ -27,14 +27,14 @@ export function ArtworkImage({
   if (!src || failed) {
     return (
       <div
-        className={`relative flex items-center justify-center overflow-hidden bg-[#18181C] ${className}`}
+        className={`relative flex items-center justify-center overflow-hidden bg-[#EBEBEF] dark:bg-[#141418] ${className}`}
         style={{
-          backgroundImage: `radial-gradient(circle at 28% 24%, ${accentColor}55, transparent 68%), linear-gradient(145deg, #1E1E24 0%, #101014 100%)`,
+          backgroundImage: `radial-gradient(circle at 30% 25%, ${accentColor}30, transparent 70%)`,
         }}
         role="img"
         aria-label={alt}
       >
-        <Disc3 size={iconSize} className="text-white/35" strokeWidth={1.5} />
+        <Disc3 size={iconSize} className="text-[#09090B]/25 dark:text-white/25" strokeWidth={1.25} />
       </div>
     );
   }
@@ -43,7 +43,7 @@ export function ArtworkImage({
     src.includes('cover_city_pop_') || src.includes('cover_ambient_rain_');
 
   return (
-    <div className={`relative overflow-hidden bg-[#18181C] ${className}`}>
+    <div className={`relative overflow-hidden bg-[#EBEBEF] dark:bg-[#141418] ${className}`}>
       <img
         src={src}
         alt={alt}

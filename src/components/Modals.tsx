@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Check, Plus, Sliders, X } from 'lucide-react';
+import { Check, Moon, Plus, Sliders, Sun, X } from 'lucide-react';
 import type { Playlist, Track } from '../types/music';
 import { validateGasProxyUrl } from '../utils/musicUtils';
 
@@ -50,18 +50,17 @@ export function CreatePlaylistModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="playlist-modal-title"
-      className="hibiki-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+      className="mono-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-md dark:bg-black/75"
       onClick={onClose}
     >
       <div
-        className="hibiki-modal-panel hibiki-glass w-full max-w-md rounded-2xl border border-white/[0.12] p-6"
+        className="mono-modal-panel mono-sheet w-full max-w-md rounded-2xl p-6 sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-5 flex items-center justify-between">
+        <div className="mb-6 flex items-center justify-between border-b border-black/[0.08] pb-4 dark:border-white/[0.09]">
           <h2
             id="playlist-modal-title"
-            className="text-lg font-bold text-white"
-            style={{ fontFamily: 'var(--font-display)' }}
+            className="font-display text-lg font-semibold text-[#09090B] dark:text-[#F4F4F6]"
           >
             {mode === 'edit' ? 'プレイリストを編集' : '新規プレイリスト'}
           </h2>
@@ -69,15 +68,18 @@ export function CreatePlaylistModal({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8E8E9B] transition-colors hover:bg-white/[0.08] hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[#52525B] transition-colors hover:bg-black/[0.05] hover:text-[#09090B] dark:text-[#A1A1AA] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]"
           >
-            <X size={18} />
+            <X size={17} strokeWidth={1.5} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label htmlFor="playlist-name-input" className="mb-1.5 block text-xs font-medium text-[#A4A4B0]">
+            <label
+              htmlFor="playlist-name-input"
+              className="font-gothic mb-2 block text-[11px] font-medium tracking-[0.06em] text-[#71717A]"
+            >
               タイトル
             </label>
             <input
@@ -91,13 +93,16 @@ export function CreatePlaylistModal({
                 if (error) setError('');
               }}
               placeholder="例：深夜ドライブ、朝の集中タイム"
-              className="h-10 w-full rounded-xl border border-white/[0.12] bg-[#08080C] px-3.5 text-sm text-white placeholder-[#52525E] focus:border-white/[0.3] focus:outline-none"
+              className="font-gothic h-10 w-full border-b border-black/[0.16] bg-transparent px-0 text-[14px] font-normal text-[#09090B] placeholder-[#71717A]/70 transition-colors focus:border-[#09090B] focus:outline-none dark:border-white/[0.18] dark:text-[#F4F4F6] dark:focus:border-[#F4F4F6]"
             />
-            {error && <p className="mt-1.5 text-xs text-[#F87171]">{error}</p>}
+            {error && <p className="font-gothic mt-2 text-[11px] font-medium text-[#09090B] dark:text-[#F4F4F6]">{error}</p>}
           </div>
 
           <div>
-            <label htmlFor="playlist-desc-input" className="mb-1.5 block text-xs font-medium text-[#A4A4B0]">
+            <label
+              htmlFor="playlist-desc-input"
+              className="font-gothic mb-2 block text-[11px] font-medium tracking-[0.06em] text-[#71717A]"
+            >
               説明（任意）
             </label>
             <textarea
@@ -107,21 +112,21 @@ export function CreatePlaylistModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="このプレイリストの雰囲気やメモ"
-              className="w-full resize-none rounded-xl border border-white/[0.12] bg-[#08080C] p-3.5 text-sm text-white placeholder-[#52525E] focus:border-white/[0.3] focus:outline-none"
+              className="font-gothic w-full resize-none rounded-xl border border-black/[0.12] bg-black/[0.02] p-3 text-[13px] font-normal text-[#09090B] placeholder-[#71717A]/70 transition-colors focus:border-[#09090B] focus:outline-none dark:border-white/[0.14] dark:bg-white/[0.02] dark:text-[#F4F4F6] dark:focus:border-[#F4F4F6]"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="h-9 rounded-xl px-4 text-xs font-medium text-[#A4A4B0] hover:bg-white/[0.06] hover:text-white"
+              className="h-9 rounded-full px-4 text-[12px] text-[#52525B] transition-colors hover:bg-black/[0.05] hover:text-[#09090B] dark:text-[#A1A1AA] dark:hover:bg-white/[0.06] dark:hover:text-[#F4F4F6]"
             >
               キャンセル
             </button>
             <button
               type="submit"
-              className="hibiki-sheen h-9 rounded-xl bg-white px-5 text-xs font-semibold text-[#060608] transition-all hover:bg-[#F0F0F4] active:scale-95"
+              className="alu-accent-btn alu-sheen h-9 rounded-full px-6 text-[12px] font-semibold tracking-[0.04em] transition-transform hover:scale-[1.03] active:scale-[0.97]"
             >
               {mode === 'edit' ? '保存する' : '作成する'}
             </button>
@@ -155,37 +160,38 @@ export function AddToPlaylistModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-pl-title"
-      className="hibiki-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+      className="mono-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-md dark:bg-black/75"
       onClick={onClose}
     >
       <div
-        className="hibiki-modal-panel hibiki-glass w-full max-w-sm rounded-2xl border border-white/[0.12] p-5"
+        className="mono-modal-panel mono-sheet w-full max-w-sm rounded-2xl p-6"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="mb-4 flex items-start justify-between gap-3 border-b border-black/[0.08] pb-3.5 dark:border-white/[0.09]">
           <div className="min-w-0">
             <h2
               id="add-pl-title"
-              className="text-base font-bold text-white"
-              style={{ fontFamily: 'var(--font-display)' }}
+              className="font-display text-base font-semibold text-[#09090B] dark:text-[#F4F4F6]"
             >
               プレイリストに追加
             </h2>
-            <p className="mt-0.5 truncate text-xs text-[#8E8E9B]">{track.title}</p>
+            <p className="mt-0.5 truncate text-[12px] text-[#52525B] dark:text-[#A1A1AA]">
+              {track.title}
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#8E8E9B] hover:bg-white/[0.08] hover:text-white"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#52525B] transition-colors hover:bg-black/[0.05] hover:text-[#09090B] dark:text-[#A1A1AA] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]"
           >
-            <X size={16} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
-        <div className="max-h-60 space-y-1 overflow-y-auto">
+        <div className="max-h-60 divide-y divide-black/[0.06] overflow-y-auto dark:divide-white/[0.06]">
           {userPlaylists.length === 0 ? (
-            <p className="py-6 text-center text-xs text-[#8E8E9B]">
+            <p className="py-8 text-center text-[12px] text-[#71717A]">
               まだマイプレイリストがありません。
             </p>
           ) : (
@@ -196,20 +202,24 @@ export function AddToPlaylistModal({
                   key={pl.id}
                   type="button"
                   onClick={() => onToggleTrack(pl.id, track)}
-                  className="flex h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm transition-colors hover:bg-white/[0.06]"
+                  className="flex h-12 w-full items-center justify-between rounded-lg px-2 text-left transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
                 >
                   <div className="min-w-0 pr-3">
-                    <div className="truncate font-medium text-white">{pl.title}</div>
-                    <div className="text-[11px] text-[#72727E] tabular">{pl.trackIds.length}曲</div>
+                    <div className="truncate text-[13px] font-medium text-[#09090B] dark:text-[#F4F4F6]">
+                      {pl.title}
+                    </div>
+                    <div className="font-mono text-[10px] text-[#71717A] tabular">
+                      {pl.trackIds.length} 曲
+                    </div>
                   </div>
                   <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
                       included
-                        ? 'border-[#E83B3B] bg-[#E83B3B] text-white'
-                        : 'border-white/[0.2] text-transparent'
+                        ? 'border-[var(--hibiki-accent)] bg-[var(--hibiki-accent)] text-[var(--hibiki-accent-ink)]'
+                        : 'border-black/[0.22] text-transparent dark:border-white/[0.24]'
                     }`}
                   >
-                    <Check size={12} strokeWidth={3} />
+                    <Check size={11} strokeWidth={2.8} />
                   </span>
                 </button>
               );
@@ -217,19 +227,19 @@ export function AddToPlaylistModal({
           )}
         </div>
 
-        <div className="mt-4 flex items-center justify-between border-t border-white/[0.08] pt-3">
+        <div className="mt-4 flex items-center justify-between border-t border-black/[0.08] pt-4 dark:border-white/[0.09]">
           <button
             type="button"
             onClick={onCreateNew}
-            className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/[0.06]"
+            className="flex items-center gap-1.5 text-[12px] font-medium text-[#09090B] transition-opacity hover:opacity-70 dark:text-[#F4F4F6]"
           >
-            <Plus size={14} />
+            <Plus size={13} strokeWidth={1.8} />
             <span>新規作成</span>
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="h-8 rounded-xl bg-white px-4 text-xs font-semibold text-[#060608] hover:bg-[#F0F0F4]"
+            className="alu-accent-btn h-8 rounded-full px-5 text-[11px] font-semibold tracking-[0.06em] transition-transform hover:scale-[1.03] active:scale-[0.97]"
           >
             完了
           </button>
@@ -266,18 +276,17 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-title"
-      className="hibiki-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+      className="mono-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-md dark:bg-black/75"
       onClick={onClose}
     >
       <div
-        className="hibiki-modal-panel hibiki-glass w-full max-w-md rounded-2xl border border-white/[0.12] p-6"
+        className="mono-modal-panel mono-sheet w-full max-w-md rounded-2xl p-6 sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between border-b border-black/[0.08] pb-4 dark:border-white/[0.09]">
           <h2
             id="shortcuts-title"
-            className="text-lg font-bold text-white"
-            style={{ fontFamily: 'var(--font-display)' }}
+            className="font-display text-lg font-semibold text-[#09090B] dark:text-[#F4F4F6]"
           >
             キーボード操作
           </h2>
@@ -285,17 +294,17 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8E8E9B] hover:bg-white/[0.08] hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[#52525B] transition-colors hover:bg-black/[0.05] hover:text-[#09090B] dark:text-[#A1A1AA] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]"
           >
-            <X size={18} />
+            <X size={17} strokeWidth={1.5} />
           </button>
         </div>
 
-        <div className="divide-y divide-white/[0.06]">
+        <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06]">
           {SHORTCUTS.map((s) => (
-            <div key={s.key} className="flex items-center justify-between py-2.5 text-sm">
-              <span className="text-[#D4D4DC]">{s.label}</span>
-              <kbd className="rounded-md border border-white/[0.14] bg-[#08080C] px-2 py-0.5 font-mono text-xs text-[#E4E4E7]">
+            <div key={s.key} className="flex items-center justify-between py-2.5 text-[13px]">
+              <span className="font-gothic font-normal text-[#52525B] dark:text-[#A1A1AA]">{s.label}</span>
+              <kbd className="rounded-md border border-black/[0.12] bg-black/[0.03] px-2 py-0.5 font-mono text-[10px] font-medium text-[#09090B] dark:border-white/[0.14] dark:bg-white/[0.05] dark:text-[#F4F4F6]">
                 {s.key}
               </kbd>
             </div>
@@ -314,6 +323,8 @@ interface PlaybackSettingsModalProps {
   backgroundPlay: boolean;
   musicOnlySearch: boolean;
   eqEnabled: boolean;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
   onClose: () => void;
   onGasProxyUrlChange: (url: string) => void;
   onAutoPlayNextChange: (val: boolean) => void;
@@ -337,12 +348,14 @@ function SettingToggleRow({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2.5">
+    <div className="flex items-center justify-between gap-4 py-3">
       <div className="min-w-0">
-        <label htmlFor={id} className="block cursor-pointer text-xs font-semibold text-white">
+        <label htmlFor={id} className="block cursor-pointer text-[12px] font-semibold text-[#09090B] dark:text-[#F4F4F6]">
           {label}
         </label>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-[#8E8E9B]">{description}</p>
+        <p className="font-gothic mt-0.5 text-[11px] font-normal leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
+          {description}
+        </p>
       </div>
       <button
         id={id}
@@ -350,15 +363,17 @@ function SettingToggleRow({
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
+        className={`relative h-5 w-10 shrink-0 rounded-full border transition-colors ${
           checked
-            ? 'border-[#E83B3B] bg-[#E83B3B]'
-            : 'border-white/[0.15] bg-[#08080C]'
+            ? 'border-[var(--hibiki-accent)] bg-[var(--hibiki-accent)]'
+            : 'border-black/[0.16] bg-black/[0.06] dark:border-white/[0.18] dark:bg-white/[0.06]'
         }`}
       >
         <span
-          className={`block h-4 w-4 rounded-full bg-white transition-transform ${
-            checked ? 'translate-x-5' : 'translate-x-1'
+          className={`block h-3.5 w-3.5 rounded-full shadow-xs transition-transform ${
+            checked
+              ? 'translate-x-[20px] bg-[var(--hibiki-accent-ink)]'
+              : 'translate-x-[2px] bg-[#FFFFFF] dark:bg-[#A1A1AA]'
           }`}
         />
       </button>
@@ -374,6 +389,8 @@ export function PlaybackSettingsModal({
   backgroundPlay,
   musicOnlySearch,
   eqEnabled,
+  theme = 'dark',
+  onToggleTheme,
   onClose,
   onGasProxyUrlChange,
   onAutoPlayNextChange,
@@ -420,18 +437,17 @@ export function PlaybackSettingsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="playback-settings-title"
-      className="hibiki-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+      className="mono-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-md dark:bg-black/75"
       onClick={onClose}
     >
       <div
-        className="hibiki-modal-panel hibiki-glass max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/[0.12] p-6"
+        className="mono-modal-panel mono-sheet max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6 sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-5 flex items-center justify-between">
+        <div className="mb-6 flex items-center justify-between border-b border-black/[0.08] pb-4 dark:border-white/[0.09]">
           <h2
             id="playback-settings-title"
-            className="text-lg font-bold text-white"
-            style={{ fontFamily: 'var(--font-display)' }}
+            className="font-display text-lg font-semibold text-[#09090B] dark:text-[#F4F4F6]"
           >
             再生設定
           </h2>
@@ -439,15 +455,44 @@ export function PlaybackSettingsModal({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8E8E9B] hover:bg-white/[0.08] hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[#52525B] transition-colors hover:bg-black/[0.05] hover:text-[#09090B] dark:text-[#A1A1AA] dark:hover:bg-white/[0.07] dark:hover:text-[#F4F4F6]"
           >
-            <X size={18} />
+            <X size={17} strokeWidth={1.5} />
           </button>
         </div>
 
         <div className="space-y-6">
+          {/* Dual-Theme Switcher */}
+          {onToggleTheme && (
+            <div className="flex items-center justify-between gap-4 border-b border-black/[0.07] pb-5 dark:border-white/[0.08]">
+              <div className="min-w-0">
+                <div className="text-[12px] font-semibold text-[#09090B] dark:text-[#F4F4F6]">
+                  外観テーマ
+                </div>
+                <p className="font-gothic mt-0.5 text-[11px] font-normal leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
+                  {theme === 'light'
+                    ? 'ポーセリンギャラリー（ライトモード）'
+                    : 'オブシディアンスタジオ（ダークモード）'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={theme === 'dark' ? 'ライトモードに切替' : 'ダークモードに切替'}
+                className="flex h-9 shrink-0 items-center gap-2 rounded-full border border-black/[0.14] px-4 text-[11px] font-medium text-[#09090B] transition-colors hover:border-[#09090B] hover:bg-black/[0.04] dark:border-white/[0.16] dark:text-[#F4F4F6] dark:hover:border-[#F4F4F6] dark:hover:bg-white/[0.06]"
+              >
+                {theme === 'dark' ? (
+                  <Sun size={13} strokeWidth={1.6} />
+                ) : (
+                  <Moon size={13} strokeWidth={1.6} />
+                )}
+                <span>{theme === 'dark' ? 'ライト' : 'ダーク'}</span>
+              </button>
+            </div>
+          )}
+
           {/* Playback & Search Options */}
-          <div className="divide-y divide-white/[0.06]">
+          <div className="divide-y divide-black/[0.06] dark:divide-white/[0.06]">
             <SettingToggleRow
               id="setting-autoplay"
               label="自動再生"
@@ -479,10 +524,10 @@ export function PlaybackSettingsModal({
           </div>
 
           {/* Custom Equalizer Shortcut */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.07] pt-5 dark:border-white/[0.08]">
             <div>
-              <div className="text-xs font-semibold text-white">カスタムイコライザ</div>
-              <div className="text-[11px] text-[#8E8E9B]">
+              <div className="text-[12px] font-medium text-[#09090B] dark:text-[#F4F4F6]">カスタムイコライザ</div>
+              <div className="text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
                 5バンドEQ・プリセット設定（現在: {eqEnabled ? 'ON' : 'OFF'}）
               </div>
             </div>
@@ -492,19 +537,19 @@ export function PlaybackSettingsModal({
                 onClose();
                 onOpenEqualizer();
               }}
-              className="flex h-8 items-center gap-1.5 rounded-xl border border-white/[0.14] px-3 text-xs font-medium text-white hover:bg-white/[0.06]"
+              className="flex h-9 items-center gap-2 rounded-full border border-black/[0.14] px-4 text-[11px] font-medium text-[#09090B] transition-colors hover:border-[#09090B] hover:bg-black/[0.04] dark:border-white/[0.16] dark:text-[#F4F4F6] dark:hover:border-[#F4F4F6] dark:hover:bg-white/[0.06]"
             >
-              <Sliders size={13} />
+              <Sliders size={12} strokeWidth={1.6} />
               <span>イコライザを開く</span>
             </button>
           </div>
 
           {/* Optional GAS Proxy URL */}
-          <form onSubmit={handleSaveGas} className="space-y-2 border-t border-white/[0.07] pt-4">
-            <label htmlFor="gas-proxy-input" className="block text-xs font-semibold text-[#D4D4DC]">
+          <form onSubmit={handleSaveGas} className="space-y-2.5 border-t border-black/[0.07] pt-5 dark:border-white/[0.08]">
+            <label htmlFor="gas-proxy-input" className="block text-[11px] font-medium tracking-[0.04em] text-[#52525B] dark:text-[#A1A1AA]">
               GASプロキシURL（任意・検索/メタデータ用）
             </label>
-            <div className="flex gap-2">
+            <div className="flex gap-3">
               <input
                 id="gas-proxy-input"
                 type="url"
@@ -514,17 +559,17 @@ export function PlaybackSettingsModal({
                   if (gasError) setGasError('');
                 }}
                 placeholder="https://script.google.com/macros/s/.../exec"
-                className="h-9 flex-1 rounded-xl border border-white/[0.12] bg-[#08080C] px-3 font-mono text-xs text-white placeholder-[#52525E] focus:border-white/[0.3] focus:outline-none"
+                className="h-9 flex-1 border-b border-black/[0.16] bg-transparent px-0 font-mono text-[11px] text-[#09090B] placeholder-[#71717A]/65 focus:border-[#09090B] focus:outline-none dark:border-white/[0.18] dark:text-[#F4F4F6] dark:focus:border-[#F4F4F6]"
               />
               <button
                 type="submit"
-                className="h-9 shrink-0 rounded-xl bg-white px-4 text-xs font-semibold text-[#060608] hover:bg-[#F0F0F4]"
+                className="alu-accent-btn h-9 shrink-0 rounded-full px-5 text-[11px] font-semibold tracking-[0.06em] transition-transform hover:scale-[1.03] active:scale-[0.97]"
               >
                 保存
               </button>
             </div>
-            {gasError && <p className="text-xs text-[#F87171]">{gasError}</p>}
-            {refreshMsg && <p className="text-xs text-[#A4A4B0]">{refreshMsg}</p>}
+            {gasError && <p className="text-[11px] font-medium text-[#09090B] dark:text-[#F4F4F6]">{gasError}</p>}
+            {refreshMsg && <p className="text-[11px] text-[#52525B] dark:text-[#A1A1AA]">{refreshMsg}</p>}
           </form>
         </div>
       </div>

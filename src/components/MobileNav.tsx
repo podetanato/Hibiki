@@ -6,46 +6,59 @@ interface MobileNavProps {
   onNavigate: (view: ViewId) => void;
 }
 
-const ITEMS: Array<{ id: ViewId; label: string; icon: typeof Home }> = [
+const ITEMS: { id: ViewId; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'ホーム', icon: Home },
   { id: 'explore', label: '見つける', icon: Compass },
   { id: 'search', label: '検索', icon: Search },
   { id: 'library', label: 'ライブラリ', icon: Library },
 ];
 
+/**
+ * Unified Floating Brushed-Aluminum Navigation Capsule.
+ * Desktop and Mobile share the exact same rounded-full hardware capsule
+ * with a spring-sliding vivid accent active pill.
+ */
 export function MobileNav({ activeView, onNavigate }: MobileNavProps) {
+  const effectiveIdx = Math.max(
+    0,
+    ITEMS.findIndex((item) => item.id === activeView || (activeView === 'playlist' && item.id === 'library'))
+  );
+
   return (
     <nav
-      aria-label="モバイルナビゲーション"
-      className="fixed inset-x-0 bottom-0 z-30 flex h-[52px] items-center justify-around border-t border-white/[0.08] bg-[#09090D]/92 backdrop-blur-2xl lg:hidden"
+      aria-label="メインナビゲーション"
+      className="alu-dock fixed bottom-2.5 inset-x-3 z-40 flex h-[54px] items-center rounded-full p-1 lg:inset-x-auto lg:bottom-5 lg:left-8 lg:h-[60px] lg:p-1.5"
+      style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
     >
-      {ITEMS.map(({ id, label, icon: Icon }) => {
-        const active = activeView === id || (id === 'library' && activeView === 'playlist');
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => onNavigate(id)}
-            aria-current={active ? 'page' : undefined}
-            className={`relative flex h-full min-w-[64px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-all duration-150 active:scale-95 ${
-              active ? 'text-white' : 'text-[#72727E] hover:text-[#D4D4DC]'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`absolute top-0 h-[2px] w-7 rounded-full bg-[#E83B3B] transition-all duration-200 ${
-                active ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0'
+      <div className="relative grid w-full grid-cols-4 items-center lg:w-auto">
+        <span
+          aria-hidden="true"
+          className="alu-accent-btn pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-full transition-transform duration-350 ease-[cubic-bezier(0.32,0.72,0,1)]"
+          style={{ transform: `translate3d(${effectiveIdx * 100}%, 0, 0)` }}
+        />
+        {ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active =
+            activeView === item.id || (activeView === 'playlist' && item.id === 'library');
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onNavigate(item.id)}
+              aria-current={active ? 'page' : undefined}
+              title={item.label}
+              className={`relative z-10 flex h-[44px] w-full flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-full text-[10px] font-semibold transition-colors duration-200 focus-visible:outline-none lg:h-12 lg:w-[74px] ${
+                active
+                  ? 'text-[var(--hibiki-accent-ink)]'
+                  : 'text-[#4E5460] hover:text-[#101216] dark:text-[#A6ADBB] dark:hover:text-white'
               }`}
-            />
-            <Icon
-              size={18}
-              strokeWidth={active ? 2.25 : 1.75}
-              className={`transition-transform duration-150 ${active ? 'scale-105 text-white' : ''}`}
-            />
-            <span>{label}</span>
-          </button>
-        );
-      })}
+            >
+              <Icon size={15} strokeWidth={active ? 2.2 : 1.7} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
     </nav>
   );
 }

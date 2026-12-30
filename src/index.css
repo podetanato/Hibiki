@@ -2,25 +2,73 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Syne", "Plus Jakarta Sans", "Noto Sans JP", system-ui, sans-serif;
-  --font-sans: "Noto Sans JP", "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Outfit", "M PLUS 1", sans-serif;
+  --font-sans: "Plus Jakarta Sans", "M PLUS 2", sans-serif;
+  --font-gothic: "Plus Jakarta Sans", "Zen Kaku Gothic New", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+/* ---------------- Brushed Aluminum & Dynamic Accent Design System ---------------- */
 :root {
-  color-scheme: dark;
-  --bg-canvas: #050507;
-  --bg-surface: #0D0D12;
-  --bg-elevated: #15151C;
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text-primary: #F5F5F7;
-  --text-secondary: #A4A4B0;
-  --text-muted: #72727E;
-  --accent: #E83B3B;
-  --accent-hover: #FF4D4D;
-  --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1);
+  color-scheme: light;
+  --hibiki-accent: #48749E;
+  --hibiki-accent-rgb: 72, 116, 158;
+  --hibiki-accent-ink: #FFFFFF;
+
+  --bg-canvas: #E9ECEF;
+  --bg-surface: #F4F6F8;
+  --bg-elevated: #FFFFFF;
+  --alu-grad: linear-gradient(150deg, #FFFFFF 0%, #F1F3F6 52%, #E5E8ED 100%);
+  --alu-dock-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(239, 242, 246, 0.88) 100%);
+  --alu-sheet-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.97) 0%, rgba(242, 244, 248, 0.95) 100%);
+  --alu-rim: rgba(255, 255, 255, 0.92);
+  --alu-border: rgba(15, 23, 42, 0.085);
+  --alu-shadow:
+    inset 0 1px 0 var(--alu-rim),
+    0 14px 36px -18px rgba(15, 23, 42, 0.18),
+    0 2px 6px rgba(15, 23, 42, 0.05);
+  --alu-dock-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 18px 46px -14px rgba(15, 23, 42, 0.22),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+
+  --text-primary: #101216;
+  --text-secondary: #4E5460;
+  --text-muted: #6C7380;
+  --slider-track: rgba(16, 18, 22, 0.14);
+  --scroll-thumb: rgba(16, 18, 22, 0.18);
+  --scroll-thumb-hover: rgba(16, 18, 22, 0.36);
+
+  --ease-kinetic: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spatial: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.dark {
+  color-scheme: dark;
+  --bg-canvas: #0E0F12;
+  --bg-surface: #16181D;
+  --bg-elevated: #1E2128;
+  --alu-grad: linear-gradient(148deg, #252932 0%, #1B1E25 48%, #14161B 100%);
+  --alu-dock-bg: linear-gradient(180deg, rgba(38, 42, 51, 0.88) 0%, rgba(22, 24, 30, 0.92) 100%);
+  --alu-sheet-bg: linear-gradient(160deg, rgba(32, 36, 44, 0.96) 0%, rgba(19, 21, 26, 0.97) 100%);
+  --alu-rim: rgba(255, 255, 255, 0.14);
+  --alu-border: rgba(255, 255, 255, 0.085);
+  --alu-shadow:
+    inset 0 1px 0 var(--alu-rim),
+    0 20px 50px -22px rgba(0, 0, 0, 0.82),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+  --alu-dock-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 22px 58px -14px rgba(0, 0, 0, 0.88),
+    0 4px 14px rgba(0, 0, 0, 0.52);
+
+  --text-primary: #F4F6F9;
+  --text-secondary: #A6ADBB;
+  --text-muted: #7C8494;
+  --slider-track: rgba(255, 255, 255, 0.18);
+  --scroll-thumb: rgba(255, 255, 255, 0.18);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.36);
 }
 
 html,
@@ -30,69 +78,164 @@ body,
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
+  font-weight: 500;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Architectural hairline background grid (subtle spatial depth) */
-.hibiki-grid-bg {
+/* Subtle horizontal brushed-aluminum micro-grain overlay */
+.alu-brushed {
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
-  background-size: 64px 64px;
-  mask-image: radial-gradient(ellipse 85% 75% at 50% 15%, #000 35%, transparent 100%);
-}
-
-/* Brushed smoked glass panel */
-.hibiki-glass {
-  background: linear-gradient(180deg, rgba(22, 22, 29, 0.78) 0%, rgba(10, 10, 14, 0.88) 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 24px 60px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(26px);
-}
-
-/* Vinyl disc micro-grooves with luminous specular reflection */
-.hibiki-vinyl-disc {
-  background:
-    conic-gradient(
-      from 35deg at 50% 50%,
-      rgba(255, 255, 255, 0.16) 0deg,
-      rgba(255, 255, 255, 0.02) 48deg,
-      transparent 110deg,
-      rgba(255, 255, 255, 0.12) 180deg,
-      rgba(255, 255, 255, 0.015) 235deg,
-      transparent 300deg,
-      rgba(255, 255, 255, 0.16) 360deg
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
     ),
-    radial-gradient(circle at center, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.22) 3%, transparent 3.5%),
-    radial-gradient(circle at center, #24242E 0%, #17171E 15%, transparent 15.5%),
-    repeating-radial-gradient(
-      circle at center,
-      rgba(255, 255, 255, 0.075) 0px,
-      rgba(255, 255, 255, 0.075) 1px,
-      rgba(9, 9, 13, 0.97) 2px,
-      rgba(9, 9, 13, 0.97) 5px
-    );
+    var(--alu-grad);
+}
+
+.alu-panel {
+  background: var(--alu-grad);
+  border: 1px solid var(--alu-border);
+  box-shadow: var(--alu-shadow);
+}
+
+.alu-dock,
+.atelier-dock {
+  background: var(--alu-dock-bg);
+  border: 1px solid var(--alu-border);
+  box-shadow: var(--alu-dock-shadow);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+}
+
+.alu-sheet,
+.mono-sheet,
+.atelier-sheet {
+  background: var(--alu-sheet-bg);
+  border: 1px solid var(--alu-border);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.15),
-    0 20px 44px rgba(0, 0, 0, 0.8);
+    inset 0 1px 0 var(--alu-rim),
+    0 32px 96px -24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(32px) saturate(165%);
+  -webkit-backdrop-filter: blur(32px) saturate(165%);
 }
 
-/* 3D Perspective Gallery Showcase */
-.hibiki-stage-3d {
-  transform: perspective(1200px) rotateY(-8deg) rotateX(3deg);
-  transition: transform 640ms var(--ease-expo-out);
-  will-change: transform;
+/* Circular machined aluminum button bezel */
+.alu-circle-btn {
+  background: var(--alu-grad);
+  border: 1px solid var(--alu-border);
+  box-shadow:
+    inset 0 1px 0 var(--alu-rim),
+    0 6px 18px -8px rgba(0, 0, 0, 0.25);
 }
 
-.group:hover .hibiki-stage-3d,
-.hibiki-stage-3d:hover {
-  transform: perspective(1200px) rotateY(0deg) rotateX(0deg) scale(1.03);
+.dark .alu-circle-btn {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 22px -8px rgba(0, 0, 0, 0.65);
 }
 
-/* Refined dark scrollbars */
+/* Dynamic accent button with specular aluminum rim */
+.alu-accent-btn {
+  background-color: var(--hibiki-accent);
+  color: var(--hibiki-accent-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 10px 26px -8px rgba(var(--hibiki-accent-rgb), 0.55);
+}
+
+.alu-plate-shadow,
+.mono-plate-shadow,
+.atelier-plate-shadow {
+  box-shadow:
+    0 24px 60px -22px rgba(16, 18, 22, 0.3),
+    0 4px 14px -4px rgba(16, 18, 22, 0.12);
+}
+
+.dark .alu-plate-shadow,
+.dark .mono-plate-shadow,
+.dark .atelier-plate-shadow {
+  box-shadow:
+    0 28px 72px -18px rgba(0, 0, 0, 0.9),
+    0 8px 24px -8px rgba(var(--hibiki-accent-rgb), 0.2);
+}
+
+/* Specular light sweep on metallic surfaces */
+.alu-sheen,
+.mono-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.alu-sheen::after,
+.mono-sheen::after {
+  content: "";
+  position: absolute;
+  inset: -14%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.26) 50%,
+    transparent 65%
+  );
+  transform: translate3d(-125%, 0, 0);
+  transition: transform 780ms var(--ease-kinetic);
+  pointer-events: none;
+}
+
+.alu-sheen:hover::after,
+.mono-sheen:hover::after {
+  transform: translate3d(125%, 0, 0);
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.font-gothic {
+  font-family: var(--font-gothic);
+  letter-spacing: 0.01em;
+}
+
+.lyric-marker-underline {
+  display: inline;
+  background-image: linear-gradient(
+    to top,
+    rgba(var(--hibiki-accent-rgb), 0.9) 0%,
+    rgba(var(--hibiki-accent-rgb), 0.9) 2.5px,
+    rgba(var(--hibiki-accent-rgb), 0.2) 2.5px,
+    rgba(var(--hibiki-accent-rgb), 0.2) 32%,
+    transparent 32%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0 3px 3px;
+  border-radius: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars cleanly on horizontal circular shelves */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Minimal scrollbar */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -100,297 +243,141 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--scroll-thumb);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: var(--scroll-thumb-hover);
 }
 
-/* Tabular numerals helper */
-.tabular {
-  font-variant-numeric: tabular-nums;
-}
+/* ---------------- Fluid Motion Primitives ---------------- */
 
-/* ---------------- GPU-Composited Kinetic Motion System ---------------- */
-
-@keyframes hibikiViewEnter {
-  from {
-    opacity: 0.25;
-    transform: translate3d(0, 12px, 0) scale(0.992);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes hibikiStaggerIn {
-  from {
-    opacity: 0.25;
-    transform: translate3d(0, 12px, 0) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes hibikiOverlayEnter {
+@keyframes aluViewIn {
   from {
     opacity: 0;
-    transform: translate3d(0, 32px, 0) scale(0.98);
-    filter: blur(6px);
+    transform: translate3d(0, 16px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0px);
-  }
-}
-
-@keyframes hibikiModalBackdrop {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes hibikiModalPanel {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 22px, 0) scale(0.955);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes hibikiToastEnter {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 16px, 0) scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes hibikiSpinSlow {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes hibikiAmbientDrift {
-  0% {
-    transform: translate3d(-4%, -2%, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(4%, 3%, 0) scale(1.08);
-  }
-  100% {
-    transform: translate3d(-4%, -2%, 0) scale(1);
-  }
-}
-
-@keyframes hibikiMarquee {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-@keyframes hibikiWaveGlide {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-@keyframes hibikiWaveGlideReverse {
-  from {
-    transform: translate3d(-50%, 0, 0);
-  }
-  to {
     transform: translate3d(0, 0, 0);
   }
 }
 
-@keyframes hibikiFloatGentle {
-  0%, 100% {
-    transform: translate3d(0, 0px, 0);
+@keyframes aluStaggerIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
   }
-  50% {
-    transform: translate3d(0, -6px, 0);
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-@keyframes hibikiEqBar1 {
+@keyframes aluOverlayIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 48px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes aluModalBackdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes aluModalPanel {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes aluToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, 14px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+@keyframes aluEq1 {
   0%, 100% { transform: scaleY(0.28); }
-  50% { transform: scaleY(0.95); }
+  50% { transform: scaleY(0.98); }
 }
-
-@keyframes hibikiEqBar2 {
-  0%, 100% { transform: scaleY(0.85); }
+@keyframes aluEq2 {
+  0%, 100% { transform: scaleY(0.9); }
   45% { transform: scaleY(0.32); }
 }
-
-@keyframes hibikiEqBar3 {
-  0%, 100% { transform: scaleY(0.45); }
+@keyframes aluEq3 {
+  0%, 100% { transform: scaleY(0.42); }
   55% { transform: scaleY(1); }
 }
-
-@keyframes hibikiEqBar4 {
+@keyframes aluEq4 {
   0%, 100% { transform: scaleY(0.92); }
-  40% { transform: scaleY(0.35); }
+  40% { transform: scaleY(0.3); }
 }
 
-@keyframes hibikiLikePop {
+@keyframes aluLikePop {
   0% { transform: scale(1); }
-  35% { transform: scale(1.36); }
-  70% { transform: scale(0.9); }
+  35% { transform: scale(1.38); }
+  68% { transform: scale(0.86); }
   100% { transform: scale(1); }
 }
 
-.hibiki-view-enter {
-  animation: hibikiViewEnter 340ms var(--ease-expo-out) both;
+.alu-view-in,
+.mono-view-enter,
+.atelier-view-in {
+  animation: aluViewIn 440ms var(--ease-kinetic) both;
 }
 
-.hibiki-stagger-item {
-  animation: hibikiStaggerIn 320ms var(--ease-expo-out) both;
-  animation-delay: calc(min(var(--stagger-i, 0), 8) * 24ms);
+.alu-stagger-in,
+.mono-stagger-item,
+.atelier-row-in {
+  animation: aluStaggerIn 420ms var(--ease-kinetic) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 8) * 34ms);
 }
 
-.hibiki-overlay-enter {
-  animation: hibikiOverlayEnter 380ms var(--ease-expo-out) both;
+.alu-overlay-in,
+.mono-overlay-enter,
+.atelier-overlay-in {
+  animation: aluOverlayIn 380ms var(--ease-spatial) both;
 }
 
-.hibiki-modal-backdrop {
-  animation: hibikiModalBackdrop 220ms ease-out both;
+.mono-modal-backdrop {
+  animation: aluModalBackdrop 220ms ease-out both;
 }
 
-.hibiki-modal-panel {
-  animation: hibikiModalPanel 320ms var(--ease-expo-out) both;
+.mono-modal-panel {
+  animation: aluModalPanel 320ms var(--ease-spring) both;
 }
 
-.hibiki-toast-enter {
-  animation: hibikiToastEnter 280ms var(--ease-spring) both;
+.mono-toast-enter {
+  animation: aluToastIn 280ms var(--ease-spring) both;
 }
 
-.hibiki-ambient-drift {
-  animation: hibikiAmbientDrift 16s ease-in-out infinite;
-  will-change: transform;
+.mono-eq-1 { transform-origin: bottom; animation: aluEq1 0.72s ease-in-out infinite; }
+.mono-eq-2 { transform-origin: bottom; animation: aluEq2 0.56s ease-in-out infinite; }
+.mono-eq-3 { transform-origin: bottom; animation: aluEq3 0.84s ease-in-out infinite; }
+.mono-eq-4 { transform-origin: bottom; animation: aluEq4 0.62s ease-in-out infinite; }
+
+.mono-like-pop {
+  animation: aluLikePop 380ms var(--ease-spring);
 }
 
-.hibiki-float-gentle {
-  animation: hibikiFloatGentle 7s ease-in-out infinite;
-  will-change: transform;
-}
-
-.hibiki-marquee-track {
-  display: flex;
-  width: max-content;
-  animation: hibikiMarquee 36s linear infinite;
-  will-change: transform;
-}
-
-.hibiki-marquee-wrapper:hover .hibiki-marquee-track {
-  animation-play-state: paused;
-}
-
-.hibiki-wave-glide {
-  animation: hibikiWaveGlide 9s linear infinite;
-  will-change: transform;
-}
-
-.hibiki-wave-glide-paused {
-  animation: hibikiWaveGlide 9s linear infinite;
-  animation-play-state: paused;
-}
-
-.hibiki-wave-glide-rev {
-  animation: hibikiWaveGlideReverse 13s linear infinite;
-  will-change: transform;
-}
-
-.hibiki-wave-glide-rev-paused {
-  animation: hibikiWaveGlideReverse 13s linear infinite;
-  animation-play-state: paused;
-}
-
-.hibiki-spin-disc {
-  animation: hibikiSpinSlow 16s linear infinite;
-  will-change: transform;
-}
-
-.hibiki-spin-disc-paused {
-  animation: hibikiSpinSlow 16s linear infinite;
-  animation-play-state: paused;
-}
-
-.hibiki-eq-bar-1 {
-  transform-origin: bottom;
-  animation: hibikiEqBar1 0.72s ease-in-out infinite;
-}
-
-.hibiki-eq-bar-2 {
-  transform-origin: bottom;
-  animation: hibikiEqBar2 0.58s ease-in-out infinite;
-}
-
-.hibiki-eq-bar-3 {
-  transform-origin: bottom;
-  animation: hibikiEqBar3 0.84s ease-in-out infinite;
-}
-
-.hibiki-eq-bar-4 {
-  transform-origin: bottom;
-  animation: hibikiEqBar4 0.64s ease-in-out infinite;
-}
-
-.hibiki-like-pop {
-  animation: hibikiLikePop 360ms var(--ease-spring);
-}
-
-/* Specular sweep on hover */
-.hibiki-sheen {
-  position: relative;
-  overflow: hidden;
-}
-
-.hibiki-sheen::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    110deg,
-    transparent 30%,
-    rgba(255, 255, 255, 0.16) 50%,
-    transparent 70%
-  );
-  transform: translate3d(-120%, 0, 0);
-  transition: transform 650ms var(--ease-expo-out);
-  pointer-events: none;
-}
-
-.hibiki-sheen:hover::after {
-  transform: translate3d(120%, 0, 0);
-}
-
-/* Clean custom range input for seek & volume */
+/* ---------------- Machined Accent Sliders ---------------- */
 input[type="range"].studio-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -401,7 +388,7 @@ input[type="range"].studio-slider {
 input[type="range"].studio-slider::-webkit-slider-runnable-track {
   height: 3px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--slider-track);
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb {
@@ -410,20 +397,20 @@ input[type="range"].studio-slider::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   border-radius: 9999px;
-  background: #F5F5F7;
+  background: var(--hibiki-accent);
   margin-top: -4.5px;
-  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35), 0 1px 4px rgba(0, 0, 0, 0.5);
-  transition: transform 140ms var(--ease-expo-out);
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 2px 8px rgba(0, 0, 0, 0.32);
+  transition: transform 150ms var(--ease-kinetic);
 }
 
 input[type="range"].studio-slider:hover::-webkit-slider-thumb {
-  transform: scale(1.22);
+  transform: scale(1.28);
 }
 
 input[type="range"].studio-slider::-moz-range-track {
   height: 3px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--slider-track);
 }
 
 input[type="range"].studio-slider::-moz-range-thumb {
@@ -431,8 +418,31 @@ input[type="range"].studio-slider::-moz-range-thumb {
   height: 12px;
   border: none;
   border-radius: 9999px;
-  background: #F5F5F7;
-  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35), 0 1px 4px rgba(0, 0, 0, 0.5);
+  background: var(--hibiki-accent);
+  box-shadow: 0 0 0 2px var(--bg-elevated), 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
+input[type="range"].studio-seek-slider::-webkit-slider-runnable-track {
+  background: transparent;
+}
+
+input[type="range"].studio-seek-slider::-moz-range-track {
+  background: transparent;
+}
+
+input[type="range"].studio-seek-slider::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+  background: var(--hibiki-accent);
+  box-shadow: 0 0 0 2.5px var(--bg-elevated), 0 2px 10px rgba(var(--hibiki-accent-rgb), 0.5);
+}
+
+input[type="range"].studio-seek-slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  background: var(--hibiki-accent);
+  box-shadow: 0 0 0 2.5px var(--bg-elevated), 0 2px 10px rgba(var(--hibiki-accent-rgb), 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {
