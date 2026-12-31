@@ -372,7 +372,9 @@ export function NowPlayingOverlay({
               className="shrink-0 text-[var(--hibiki-accent)]"
             />
           )}
-          <span>Hibiki</span>
+          <span className="font-brand text-[18px] font-extrabold italic tracking-[-0.02em] text-[var(--hibiki-accent)]">
+            Hibiki<span className="text-[#101216] dark:text-white">.</span>
+          </span>
         </div>
 
         <button
@@ -869,10 +871,10 @@ export function NowPlayingOverlay({
                           onClick={() => onSeek(line.timeSec)}
                           className={`block w-full origin-left text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                             active
-                              ? 'font-display translate-x-1.5 text-[22px] font-bold leading-[1.45] tracking-[-0.015em] text-[#101216] dark:text-white sm:text-[26px]'
+                              ? 'font-display translate-x-1.5 text-[22px] font-bold leading-[1.45] tracking-[-0.01em] text-[#101216] dark:text-white sm:text-[26px]'
                               : distance === 1
-                                ? 'font-gothic text-[16px] font-light leading-[1.6] text-[#4E5460] opacity-65 hover:opacity-100 dark:text-[#A6ADBB]'
-                                : 'font-gothic text-[14px] font-light leading-[1.6] text-[#6C7380] opacity-38 hover:opacity-80 dark:text-[#7C8494]'
+                                ? 'font-gothic text-[16px] font-normal leading-[1.6] text-[#4E5460] opacity-75 hover:opacity-100 dark:text-[#B4BBC9]'
+                                : 'font-gothic text-[14px] font-normal leading-[1.6] text-[#5C6472] opacity-50 hover:opacity-85 dark:text-[#8E97A8]'
                           }`}
                         >
                           {active ? (
@@ -885,7 +887,7 @@ export function NowPlayingOverlay({
                     })}
                   </div>
                 ) : plainLyrics ? (
-                  <pre className="font-gothic whitespace-pre-wrap text-[15px] font-light leading-[1.95] text-[#101216] dark:text-[#E6E9EF]">
+                  <pre className="font-gothic whitespace-pre-wrap text-[15px] font-normal leading-[1.95] text-[#101216] dark:text-[#EDF0F5]">
                     {plainLyrics}
                   </pre>
                 ) : (

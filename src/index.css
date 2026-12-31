@@ -2,10 +2,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Outfit", "M PLUS 1", sans-serif;
-  --font-sans: "Plus Jakarta Sans", "M PLUS 2", sans-serif;
-  --font-gothic: "Plus Jakarta Sans", "Zen Kaku Gothic New", system-ui, -apple-system, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-brand: "Kanit", "IBM Plex Sans JP", sans-serif;
+  --font-display: "Barlow", "IBM Plex Sans JP", sans-serif;
+  --font-sans: "Barlow", "IBM Plex Sans JP", system-ui, -apple-system, sans-serif;
+  --font-gothic: "IBM Plex Sans JP", "Barlow", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 /* ---------------- Brushed Aluminum & Dynamic Accent Design System ---------------- */
@@ -191,14 +192,19 @@ body,
   transform: translate3d(125%, 0, 0);
 }
 
+.font-brand {
+  font-family: var(--font-brand);
+  letter-spacing: -0.02em;
+}
+
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: 0em;
 }
 
 .font-gothic {
   font-family: var(--font-gothic);
-  letter-spacing: 0.01em;
+  letter-spacing: 0.005em;
 }
 
 .lyric-marker-underline {

@@ -84,8 +84,8 @@ export function TopBar({
               className="shrink-0 text-[var(--hibiki-accent)] drop-shadow-[0_2px_8px_rgba(var(--hibiki-accent-rgb),0.4)] transition-transform duration-300 group-hover:rotate-45 group-hover:scale-105"
             />
           )}
-          <span className="font-display text-[20px] font-bold tracking-[-0.025em] text-[#101216] transition-opacity group-hover:opacity-75 dark:text-[#F4F6F9]">
-            Hibiki
+          <span className="font-brand text-[21px] font-extrabold italic tracking-[-0.02em] text-[var(--hibiki-accent)] transition-opacity group-hover:opacity-80">
+            Hibiki<span className="text-[#101216] dark:text-white">.</span>
           </span>
         </button>
         <span aria-hidden="true" className="hidden h-3.5 w-px bg-black/[0.12] dark:bg-white/[0.14] sm:block" />
