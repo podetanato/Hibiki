@@ -1,5 +1,5 @@
 import { type FormEvent, type RefObject, useEffect, useRef, useState } from 'react';
-import { Disc3, Moon, Plus, Search, Settings, Sun, X } from 'lucide-react';
+import { Disc3, Moon, Plus, QrCode, Search, Settings, Sun, X } from 'lucide-react';
 import type { ViewId } from '../types/music';
 import { AudioEqualizerBars } from './AudioEqualizerBars';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -16,6 +16,7 @@ interface TopBarProps {
   onSubmitSearch: (q: string) => void;
   onCreatePlaylist: () => void;
   onOpenSettings: () => void;
+  onOpenAirShare?: () => void;
   onGoHome: () => void;
 }
 
@@ -42,6 +43,7 @@ export function TopBar({
   onSubmitSearch,
   onCreatePlaylist,
   onOpenSettings,
+  onOpenAirShare,
   onGoHome,
 }: TopBarProps) {
   const [searchFocused, setSearchFocused] = useState(false);
@@ -164,6 +166,18 @@ export function TopBar({
         </form>
 
         <PWAInstallButton variant="topbar" />
+
+        {onOpenAirShare && (
+          <button
+            type="button"
+            onClick={onOpenAirShare}
+            aria-label="Air share（QRでシェア・読み取り）"
+            title="Air share"
+            className="alu-circle-btn flex h-9 w-9 items-center justify-center rounded-full text-[#4E5460] transition-transform duration-200 hover:scale-105 hover:text-[var(--hibiki-accent)] active:scale-92 dark:text-[#A6ADBB] dark:hover:text-[var(--hibiki-accent)]"
+          >
+            <QrCode size={15} strokeWidth={1.85} />
+          </button>
+        )}
 
         <button
           type="button"

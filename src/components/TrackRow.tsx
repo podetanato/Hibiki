@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useRef } from 'react';
-import { CheckCircle2, Heart, ListPlus, Pause, Play, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Heart, ListPlus, Pause, Play, Plus, QrCode, Trash2 } from 'lucide-react';
 import type { Track } from '../types/music';
 import { formatDuration } from '../utils/musicUtils';
 import { isLowQualityDataSaverActive, prefetchStream } from '../utils/streamPrefetch';
@@ -19,6 +19,7 @@ interface TrackRowProps {
   onToggleLike: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
+  onAirShare?: (track: Track) => void;
   onRemoveFromPlaylist?: (track: Track) => void;
 }
 
@@ -35,6 +36,7 @@ export function TrackRow({
   onToggleLike,
   onAddToQueue,
   onAddToPlaylist,
+  onAirShare,
   onRemoveFromPlaylist,
 }: TrackRowProps) {
   const hoverTimerRef = useRef<number | null>(null);
@@ -218,6 +220,18 @@ export function TrackRow({
         >
           <Plus size={15} strokeWidth={1.7} />
         </button>
+
+        {onAirShare && (
+          <button
+            type="button"
+            onClick={() => onAirShare(track)}
+            aria-label={`${track.title} をAir shareで共有`}
+            title="Air share（QRで共有）"
+            className="hidden h-9 w-9 items-center justify-center rounded-full text-[#6C7380] transition-all duration-150 hover:bg-black/[0.06] hover:text-[var(--hibiki-accent)] active:scale-90 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--hibiki-accent)] dark:text-[#7C8494] dark:hover:bg-white/[0.1] dark:hover:text-[var(--hibiki-accent)] sm:flex"
+          >
+            <QrCode size={14} strokeWidth={1.8} />
+          </button>
+        )}
 
         {onRemoveFromPlaylist && (
           <button

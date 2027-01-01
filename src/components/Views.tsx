@@ -11,6 +11,7 @@ import {
   Pencil,
   Play,
   Plus,
+  QrCode,
   Search,
   Shuffle,
   Sliders,
@@ -37,6 +38,7 @@ interface SharedTrackHandlers {
   onToggleLike: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
+  onAirShareTrack?: (track: Track) => void;
 }
 
 /* ---------------- HOME VIEW ---------------- */
@@ -71,6 +73,7 @@ export function HomeView({
   onToggleLike,
   onAddToQueue,
   onAddToPlaylist,
+  onAirShareTrack,
   onOpenPlaylist,
   onPlayPlaylist,
   onSeeAllTracks,
@@ -301,6 +304,7 @@ export function HomeView({
                   onToggleLike={onToggleLike}
                   onAddToQueue={onAddToQueue}
                   onAddToPlaylist={onAddToPlaylist}
+                  onAirShare={onAirShareTrack}
                 />
               ))}
             </div>
@@ -337,6 +341,7 @@ export function HomeView({
                 onToggleLike={onToggleLike}
                 onAddToQueue={onAddToQueue}
                 onAddToPlaylist={onAddToPlaylist}
+                onAirShare={onAirShareTrack}
               />
             ))}
           </div>
@@ -373,6 +378,7 @@ export function ExploreView({
   onToggleLike,
   onAddToQueue,
   onAddToPlaylist,
+  onAirShareTrack,
   onOpenPlaylist,
   onPlayPlaylist,
 }: ExploreViewProps) {
@@ -438,6 +444,7 @@ export function ExploreView({
                 onToggleLike={onToggleLike}
                 onAddToQueue={onAddToQueue}
                 onAddToPlaylist={onAddToPlaylist}
+                onAirShare={onAirShareTrack}
               />
             ))}
           </div>
@@ -498,6 +505,7 @@ export function SearchView({
   onToggleLike,
   onAddToQueue,
   onAddToPlaylist,
+  onAirShareTrack,
   onRunSearch,
   onClearRecent,
 }: SearchViewProps) {
@@ -634,6 +642,7 @@ export function SearchView({
                   onToggleLike={onToggleLike}
                   onAddToQueue={onAddToQueue}
                   onAddToPlaylist={onAddToPlaylist}
+                  onAirShare={onAirShareTrack}
                 />
               ))}
             </div>
@@ -680,6 +689,7 @@ export function LibraryView({
   onToggleLike,
   onAddToQueue,
   onAddToPlaylist,
+  onAirShareTrack,
   onCreatePlaylist,
   onOpenPlaylist,
   onPlayPlaylist,
@@ -818,6 +828,7 @@ export function LibraryView({
                   onToggleLike={onToggleLike}
                   onAddToQueue={onAddToQueue}
                   onAddToPlaylist={onAddToPlaylist}
+                  onAirShare={onAirShareTrack}
                 />
               ))}
             </div>
@@ -898,6 +909,7 @@ export function LibraryView({
                     onToggleLike={onToggleLike}
                     onAddToQueue={onAddToQueue}
                     onAddToPlaylist={onAddToPlaylist}
+                    onAirShare={onAirShareTrack}
                   />
                 ))}
               </div>
@@ -922,6 +934,7 @@ interface PlaylistDetailViewProps extends SharedTrackHandlers {
   onCancelDownload?: () => void;
   onRemoveOffline?: () => void;
   onPlayAll: (shuffle?: boolean) => void;
+  onAirSharePlaylist?: () => void;
   onEditPlaylist?: () => void;
   onDeletePlaylist?: () => void;
   onRemoveTrack?: (track: Track) => void;
@@ -944,7 +957,9 @@ export function PlaylistDetailView({
   onToggleLike,
   onAddToQueue,
   onAddToPlaylist,
+  onAirShareTrack,
   onPlayAll,
+  onAirSharePlaylist,
   onEditPlaylist,
   onDeletePlaylist,
   onRemoveTrack,
@@ -1128,6 +1143,19 @@ export function PlaylistDetailView({
                 )
               )}
 
+              {onAirSharePlaylist && (
+                <button
+                  type="button"
+                  disabled={tracks.length === 0}
+                  onClick={onAirSharePlaylist}
+                  aria-label="Air shareでプレイリストをQR共有"
+                  className="alu-circle-btn flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-5 text-[12px] font-semibold text-[#101216] transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-40 dark:text-white"
+                >
+                  <QrCode size={14} className="text-[var(--hibiki-accent)]" />
+                  <span>Air share</span>
+                </button>
+              )}
+
               {!playlist.isCurated && onEditPlaylist && (
                 <button
                   type="button"
@@ -1178,6 +1206,7 @@ export function PlaylistDetailView({
                 onToggleLike={onToggleLike}
                 onAddToQueue={onAddToQueue}
                 onAddToPlaylist={onAddToPlaylist}
+                onAirShare={onAirShareTrack}
                 onRemoveFromPlaylist={!playlist.isCurated ? onRemoveTrack : undefined}
               />
             ))}

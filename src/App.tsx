@@ -8,6 +8,11 @@ import {
   PlaybackSettingsModal,
   ShortcutsModal,
 } from './components/Modals';
+import {
+  AirShareModal,
+  AirShareReceiveModal,
+  type AirShareMode,
+} from './components/AirShareModal';
 import { EqualizerModal } from './components/EqualizerModal';
 import { MobileNav } from './components/MobileNav';
 import { NowPlayingOverlay } from './components/NowPlayingOverlay';
@@ -55,6 +60,14 @@ import {
   useOfflineCacheState,
 } from './utils/offlineCache';
 import { OfflineIndicator } from './components/PWAInstallButton';
+import {
+  AIR_SHARE_QUERY_PARAM,
+  type AirSharePayload,
+  createImportedPlaylist,
+  decodeAirSharePayload,
+  isPlaceholderTrack,
+} from './utils/airShare';
+import { hydrateAirShareTracks } from './utils/airShareHydrate';
 
 export default function App() {
   // Navigation & Views
@@ -118,6 +131,10 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [equalizerOpen, setEqualizerOpen] = useState(false);
   const [pendingDeletePlaylistId, setPendingDeletePlaylistId] = useState<string | null>(null);
+  const [airShareOpen, setAirShareOpen] = useState(false);
+  const [airShareMode, setAirShareMode] = useState<AirShareMode>('scan');
+  const [airShareTarget, setAirShareTarget] = useState<AirSharePayload | null>(null);
+  const [incomingAirShare, setIncomingAirShare] = useState<AirSharePayload | null>(null);
 
   // Search State
   const [searchQuery, setSearchQuery] = useState('');
@@ -156,6 +173,141 @@ export default function App() {
     []
   );
 
+  const trackMapRef = useRef(new Map<string, Track>());
+  const airShareAbortRef = useRef<AbortController | null>(null);
+
+  const receiveAirSharePayload = useCallback(
+    (rawPayload: AirSharePayload) => {
+      // Cancel any previous hydration batch
+      airShareAbortRef.current?.abort();
+      const abort = new AbortController();
+      airShareAbortRef.current = abort;
+
+      // Build lookup by videoId from receiver's existing library for instant zero-network hits
+      const byVideoId = new Map<string, Track>();
+      for (const t of trackMapRef.current.values()) {
+        if (!isPlaceholderTrack(t)) byVideoId.set(t.videoId, t);
+      }
+
+      const preResolved: AirSharePayload =
+        rawPayload.kind === 'track'
+          ? {
+              ...rawPayload,
+              track: byVideoId.get(rawPayload.track.videoId) || rawPayload.track,
+            }
+          : {
+              ...rawPayload,
+              tracks: rawPayload.tracks.map((t) => byVideoId.get(t.videoId) || t),
+            };
+
+      setIncomingAirShare(preResolved);
+
+      const candidates =
+        preResolved.kind === 'track' ? [preResolved.track] : preResolved.tracks;
+      if (!candidates.some(isPlaceholderTrack)) return;
+
+      void hydrateAirShareTracks(
+        candidates,
+        (resolved) => {
+          setIncomingAirShare((prev) => {
+            if (!prev) return prev;
+            if (prev.kind === 'track') {
+              return prev.track.videoId === resolved.videoId
+                ? { ...prev, track: resolved }
+                : prev;
+            }
+            return {
+              ...prev,
+              tracks: prev.tracks.map((t) => (t.videoId === resolved.videoId ? resolved : t)),
+            };
+          });
+
+          setSavedTracks((prev) => {
+            if (!prev.some((t) => t.id === resolved.id && isPlaceholderTrack(t))) return prev;
+            return prev.map((t) => (t.id === resolved.id ? resolved : t));
+          });
+
+          setQueue((prev) => {
+            if (!prev.some((t) => t.id === resolved.id && isPlaceholderTrack(t))) return prev;
+            return prev.map((t) => (t.id === resolved.id ? resolved : t));
+          });
+
+          setCurrentTrack((prev) =>
+            prev && prev.id === resolved.id && isPlaceholderTrack(prev) ? resolved : prev
+          );
+        },
+        { concurrency: 4, signal: abort.signal }
+      );
+    },
+    [setSavedTracks]
+  );
+
+  // Detect incoming Air share QR link on page load and strip query param cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const decoded = decodeAirSharePayload(window.location.href);
+    if (!decoded) return;
+    receiveAirSharePayload(decoded);
+    try {
+      const cleaned = new URL(window.location.href);
+      cleaned.searchParams.delete(AIR_SHARE_QUERY_PARAM);
+      if (cleaned.hash.includes(`${AIR_SHARE_QUERY_PARAM}=`)) {
+        cleaned.hash = '';
+      }
+      window.history.replaceState({}, document.title, cleaned.pathname + cleaned.search + cleaned.hash);
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, [receiveAirSharePayload]);
+
+  const openAirShareTrack = useCallback((track: Track) => {
+    setAirShareTarget({ kind: 'track', track });
+    setAirShareMode('share');
+    setAirShareOpen(true);
+  }, []);
+
+  const openAirSharePlaylist = useCallback((playlist: Playlist, tracks: Track[]) => {
+    setAirShareTarget({
+      kind: 'playlist',
+      playlist: {
+        title: playlist.title,
+        description: playlist.description,
+        accentColor: playlist.accentColor,
+      },
+      tracks,
+    });
+    setAirShareMode('share');
+    setAirShareOpen(true);
+  }, []);
+
+  const openAirShareFromTopBar = useCallback(() => {
+    if (currentTrack) {
+      setAirShareTarget({ kind: 'track', track: currentTrack });
+      setAirShareMode('share');
+    } else {
+      setAirShareTarget(null);
+      setAirShareMode('scan');
+    }
+    setAirShareOpen(true);
+  }, [currentTrack]);
+
+  const handleSaveAirSharePlaylist = useCallback(
+    (shared: Extract<AirSharePayload, { kind: 'playlist' }>) => {
+      setSavedTracks((prev) => {
+        const existing = new Set(prev.map((t) => t.id));
+        const additions = shared.tracks.filter((t) => !existing.has(t.id));
+        return additions.length > 0 ? [...additions, ...prev].slice(0, 320) : prev;
+      });
+      const existingIds = new Set(userPlaylists.map((p) => p.id));
+      const imported = createImportedPlaylist(shared, existingIds);
+      setUserPlaylists((prev) => [imported, ...prev]);
+      setActivePlaylistId(imported.id);
+      setActiveView('playlist');
+      showToast(`Air share「${imported.title}」(${shared.tracks.length}曲) を保存しました`);
+    },
+    [setSavedTracks, userPlaylists, setUserPlaylists, showToast]
+  );
+
   useEffect(() => {
     if (!settingsOpen) return;
     void getArtworkCacheCount().then(setArtworkCacheCount);
@@ -175,6 +327,8 @@ export default function App() {
     for (const t of queue) map.set(t.id, t);
     return map;
   }, [savedTracks, historyTracks, searchResults, queue]);
+
+  trackMapRef.current = trackMap;
 
   const likedTracks = useMemo(
     () => likedIds.map((id) => trackMap.get(id)).filter((t): t is Track => Boolean(t)),
@@ -908,7 +1062,9 @@ export default function App() {
           target.isContentEditable);
 
       if (e.key === 'Escape') {
-        if (equalizerOpen) setEqualizerOpen(false);
+        if (incomingAirShare) setIncomingAirShare(null);
+        else if (airShareOpen) setAirShareOpen(false);
+        else if (equalizerOpen) setEqualizerOpen(false);
         else if (settingsOpen) setSettingsOpen(false);
         else if (shortcutsOpen) setShortcutsOpen(false);
         else if (createPlaylistOpen) {
@@ -961,6 +1117,8 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    incomingAirShare,
+    airShareOpen,
     equalizerOpen,
     settingsOpen,
     shortcutsOpen,
@@ -1107,6 +1265,7 @@ export default function App() {
             setCreatePlaylistOpen(true);
           }}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenAirShare={openAirShareFromTopBar}
           onGoHome={() => {
             setActiveView('home');
             setPendingDeletePlaylistId(null);
@@ -1135,6 +1294,7 @@ export default function App() {
                 onToggleLike={handleToggleLike}
                 onAddToQueue={handleAddToQueue}
                 onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+                onAirShareTrack={openAirShareTrack}
                 onOpenPlaylist={(pl) => {
                   setActivePlaylistId(pl.id);
                   setActiveView('playlist');
@@ -1159,6 +1319,7 @@ export default function App() {
                 onToggleLike={handleToggleLike}
                 onAddToQueue={handleAddToQueue}
                 onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+                onAirShareTrack={openAirShareTrack}
                 onOpenPlaylist={(pl) => {
                   setActivePlaylistId(pl.id);
                   setActiveView('playlist');
@@ -1189,6 +1350,7 @@ export default function App() {
                 onToggleLike={handleToggleLike}
                 onAddToQueue={handleAddToQueue}
                 onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+                onAirShareTrack={openAirShareTrack}
                 onRunSearch={executeSearch}
                 onClearRecent={() => setRecentSearches([])}
               />
@@ -1210,6 +1372,7 @@ export default function App() {
                 onToggleLike={handleToggleLike}
                 onAddToQueue={handleAddToQueue}
                 onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+                onAirShareTrack={openAirShareTrack}
                 onCreatePlaylist={() => {
                   setEditingPlaylist(null);
                   setPlaylistTargetTrack(null);
@@ -1285,7 +1448,9 @@ export default function App() {
                   onToggleLike={handleToggleLike}
                   onAddToQueue={handleAddToQueue}
                   onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+                  onAirShareTrack={openAirShareTrack}
                   onPlayAll={(shouldShuffle) => handlePlayPlaylist(activePlaylist, shouldShuffle)}
+                  onAirSharePlaylist={() => openAirSharePlaylist(activePlaylist, activePlaylistTracks)}
                   onEditPlaylist={
                     activePlaylist.isCurated
                       ? undefined
@@ -1406,6 +1571,7 @@ export default function App() {
         }}
         onOpenEqualizer={() => setEqualizerOpen(true)}
         onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+        onAirShareTrack={openAirShareTrack}
         onPlayTrack={(t) => handlePlayTrack(t, queue)}
         onRemoveQueueItem={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
         onMoveQueueItem={(from, to) => setQueue((prev) => moveArrayItem(prev, from, to))}
@@ -1466,6 +1632,30 @@ export default function App() {
       />
 
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <AirShareModal
+        open={airShareOpen}
+        initialMode={airShareMode}
+        target={airShareTarget}
+        onClose={() => setAirShareOpen(false)}
+        onDecoded={(payload) => {
+          setAirShareOpen(false);
+          receiveAirSharePayload(payload);
+        }}
+        onNotify={showToast}
+      />
+
+      <AirShareReceiveModal
+        payload={incomingAirShare}
+        onClose={() => setIncomingAirShare(null)}
+        onPlayTrack={(track) => handlePlayTrack(track)}
+        onAddTrackToQueue={handleAddToQueue}
+        onAddTrackToPlaylist={(track) => setPlaylistTargetTrack(track)}
+        onSavePlaylist={handleSaveAirSharePlaylist}
+        onPlayPlaylist={(tracks) => {
+          if (tracks.length > 0) handlePlayTrack(tracks[0], tracks);
+        }}
+      />
 
       <PlaybackSettingsModal
         open={settingsOpen}

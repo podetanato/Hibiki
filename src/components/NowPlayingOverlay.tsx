@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   Plus,
+  QrCode,
   Repeat,
   Repeat1,
   Shuffle,
@@ -71,6 +72,7 @@ interface NowPlayingOverlayProps {
   onToggleLowQuality: () => void;
   onOpenEqualizer: () => void;
   onAddToPlaylist: (track: Track) => void;
+  onAirShareTrack?: (track: Track) => void;
   onPlayTrack: (track: Track) => void;
   onRemoveQueueItem: (index: number) => void;
   onMoveQueueItem: (from: number, to: number) => void;
@@ -127,6 +129,7 @@ export function NowPlayingOverlay({
   onToggleLowQuality,
   onOpenEqualizer,
   onAddToPlaylist,
+  onAirShareTrack,
   onPlayTrack,
   onRemoveQueueItem,
   onMoveQueueItem,
@@ -518,6 +521,17 @@ export function NowPlayingOverlay({
                 >
                   <Plus size={19} strokeWidth={1.8} />
                 </button>
+                {onAirShareTrack && (
+                  <button
+                    type="button"
+                    onClick={() => onAirShareTrack(track)}
+                    aria-label={`${track.title} をAir shareで共有`}
+                    title="Air share（QRで共有）"
+                    className="alu-circle-btn flex h-10 w-10 items-center justify-center rounded-full text-[#6C7380] transition-transform hover:text-[var(--hibiki-accent)] active:scale-90 dark:text-[#A6ADBB] dark:hover:text-[var(--hibiki-accent)]"
+                  >
+                    <QrCode size={17} strokeWidth={1.85} />
+                  </button>
+                )}
               </div>
             </div>
 
